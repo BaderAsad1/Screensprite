@@ -1,0 +1,46 @@
+name: Build SpriteSidekick
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: artifacts/spritesidekick
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile=false
+        working-directory: .
+      - name: Build renderer + electron
+        run: pnpm run build:electron
+      - name: Package (mac)
+        if: runner.os == 'macOS'
+        run: pnpm exec electron-builder --mac --publish never
+      - name: Package (windows)
+        if: runner.os == 'Windows'
+        run: pnpm exec electron-builder --win --publish never
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: spritesidekick-${{ matrix.os }}
+          path: |
+            artifacts/spritesidekick/release/**/*.dmg
+            artifacts/spritesidekick/release/**/*.zip
+            artifacts/spritesidekick/release/**/*.exe
+          if-no-files-found: ignore

@@ -1,0 +1,38 @@
+appId: dev.spritesidekick.app
+productName: SpriteSidekick
+copyright: Copyright © SpriteSidekick contributors
+directories:
+  output: release
+  buildResources: build
+files:
+  - "dist/**"
+  - "dist/public/**"
+  - "dist-electron/**"
+  - "package.json"
+asar: true
+mac:
+  category: public.app-category.utilities
+  target:
+    - target: dmg
+      arch: [x64, arm64]
+    - target: zip
+      arch: [x64, arm64]
+  identity: null
+  hardenedRuntime: false
+  gatekeeperAssess: false
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  signAndEditExecutable: false
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+linux:
+  target:
+    - target: AppImage
+      arch: [x64]
+publish: null

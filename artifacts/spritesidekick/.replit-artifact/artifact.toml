@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "SpriteSidekick"
+version = "1.0.0"
+id = "artifacts/spritesidekick"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 19859
+
+[services.development]
+run = "pnpm --filter @workspace/spritesidekick run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/spritesidekick", "run", "build" ]
+publicDir = "artifacts/spritesidekick/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "19859"
+BASE_PATH = "/"

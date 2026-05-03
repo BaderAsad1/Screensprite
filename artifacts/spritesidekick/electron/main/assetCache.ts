@@ -1,0 +1,61 @@
+import { app } from "electron";
+import path from "node:path";
+import fs from "node:fs";
+import crypto from "node:crypto";
+import { sanitizeIpcUrl } from "./urlSanitizer";
+
+const SAFE_IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif", "image/svg+xml"]);
+const MAX_BYTES = 8 * 1024 * 1024; // 8 MB cap per asset
+
+export const ASSET_CACHE_DIR = path.join(app.getPath("userData"), "asset-cache");
+
+/**
+ * Download an asset to userData/asset-cache, only allowing safe image types.
+ * Returns the local file:// URL or throws.
+ */
+export async function downloadToCache(url: string): Promise<{ localPath: string; localUrl: string }> {
+  const sanitized = sanitizeIpcUrl(url);
+  if (!sanitized) throw new Error("rejected url");
+  const hash = crypto.createHash("sha256").update(sanitized).digest("hex").slice(0, 32);
+
+  // data: URL — write directly
+  if (sanitized.startsWith("data:")) {
+    const match = /^data:([^;,]+)[;,]/.exec(sanitized);
+    const mime = match?.[1]?.toLowerCase();
+    if (!mime || !SAFE_IMAGE_MIMES.has(mime)) throw new Error("unsafe data url");
+    const ext = mime.split("/")[1].replace("+xml", "");
+    const localPath = path.join(ASSET_CACHE_DIR, `${hash}.${ext}`);
+    if (!fs.existsSync(localPath)) {
+      const commaIdx = sanitized.indexOf(",");
+      const payload = sanitized.slice(commaIdx + 1);
+      const isBase64 = /;base64/.test(sanitized);
+      const buf = isBase64 ? Buffer.from(payload, "base64") : Buffer.from(decodeURIComponent(payload));
+      if (buf.byteLength > MAX_BYTES) throw new Error("asset too large");
+      fs.writeFileSync(localPath, buf);
+    }
+    return { localPath, localUrl: `file://${localPath}` };
+  }
+
+  // https / ipfs gateway
+  const res = await fetch(sanitized);
+  if (!res.ok) throw new Error(`fetch failed: ${res.status}`);
+  const contentType = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+  if (contentType && !SAFE_IMAGE_MIMES.has(contentType)) {
+    throw new Error(`unsafe content-type: ${contentType}`);
+  }
+  const lenHeader = res.headers.get("content-length");
+  if (lenHeader && Number(lenHeader) > MAX_BYTES) throw new Error("asset too large");
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.byteLength > MAX_BYTES) throw new Error("asset too large");
+  const ext = (contentType?.split("/")[1] || "bin").replace("+xml", "");
+  const localPath = path.join(ASSET_CACHE_DIR, `${hash}.${ext}`);
+  fs.writeFileSync(localPath, buf);
+  return { localPath, localUrl: `file://${localPath}` };
+}
+
+export function clearCache(): void {
+  if (!fs.existsSync(ASSET_CACHE_DIR)) return;
+  for (const entry of fs.readdirSync(ASSET_CACHE_DIR)) {
+    try { fs.unlinkSync(path.join(ASSET_CACHE_DIR, entry)); } catch { /* ignore */ }
+  }
+}

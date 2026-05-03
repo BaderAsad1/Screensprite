@@ -1,0 +1,152 @@
+import fs from "node:fs";
+import path from "node:path";
+import { logger } from "./logger";
+
+interface Settings {
+  reownProjectId: string;
+  alchemyApiKey: string;
+  enabledChains: string[];
+  preferredIpfsGateway: string;
+  scale: number;
+  walkSpeed: number;
+  animationSpeed: number;
+  speechFrequency: number;
+  paused: boolean;
+  hidden: boolean;
+  alwaysOnTop: boolean;
+  showOnAllWorkspaces: boolean;
+  launchAtStartup: boolean;
+  debugLogs: boolean;
+  activeCharacterId?: string;
+}
+
+const DEFAULT_SETTINGS: Settings = {
+  reownProjectId: "",
+  alchemyApiKey: "",
+  enabledChains: ["ethereum", "polygon", "base", "arbitrum", "optimism"],
+  preferredIpfsGateway: "https://ipfs.io",
+  scale: 1,
+  walkSpeed: 60,
+  animationSpeed: 1,
+  speechFrequency: 0.3,
+  paused: false,
+  hidden: false,
+  alwaysOnTop: true,
+  showOnAllWorkspaces: true,
+  launchAtStartup: false,
+  debugLogs: false,
+};
+
+interface Character { id: string; [k: string]: unknown }
+interface NftCache { ownerAddress?: string; fetchedAt?: number; items: unknown[] }
+interface SpriteMappings { collectionRules: unknown[]; manualOverrides: unknown[] }
+
+/**
+ * Persist app data to JSON files under userData. Each file is loaded with a
+ * try/catch and a corrupted backup is moved aside before recreating the file.
+ */
+export class Store {
+  private readonly dir: string;
+
+  constructor(userDataDir: string) {
+    this.dir = userDataDir;
+    fs.mkdirSync(this.dir, { recursive: true });
+  }
+
+  // ---------- helpers
+  private file(name: string): string {
+    return path.join(this.dir, name);
+  }
+
+  private readJson<T>(name: string, fallback: T): T {
+    const p = this.file(name);
+    if (!fs.existsSync(p)) return fallback;
+    try {
+      return JSON.parse(fs.readFileSync(p, "utf8")) as T;
+    } catch (e) {
+      logger.warn(`Corrupt ${name}, backing up and resetting`, e);
+      try { fs.renameSync(p, `${p}.corrupt-${Date.now()}.bak`); } catch { /* ignore */ }
+      return fallback;
+    }
+  }
+
+  private writeJsonAtomic(name: string, value: unknown): void {
+    const p = this.file(name);
+    const tmp = `${p}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(value, null, 2), "utf8");
+    fs.renameSync(tmp, p);
+  }
+
+  // ---------- settings
+  getSettings(): Settings {
+    return { ...DEFAULT_SETTINGS, ...this.readJson("settings.json", {} as Partial<Settings>) };
+  }
+  saveSettings(value: unknown): Settings {
+    if (!value || typeof value !== "object") throw new Error("invalid settings payload");
+    const next = { ...this.getSettings(), ...(value as Partial<Settings>) };
+    this.writeJsonAtomic("settings.json", next);
+    return next;
+  }
+
+  // ---------- characters
+  getCharacters(): Character[] {
+    return this.readJson<Character[]>("characters.json", []);
+  }
+  addCharacter(value: unknown): Character[] {
+    if (!value || typeof value !== "object" || typeof (value as Character).id !== "string") {
+      throw new Error("invalid character");
+    }
+    const list = this.getCharacters();
+    const existing = list.findIndex((c) => c.id === (value as Character).id);
+    if (existing >= 0) list[existing] = value as Character;
+    else list.push(value as Character);
+    this.writeJsonAtomic("characters.json", list);
+    return list;
+  }
+  removeCharacter(id: string): Character[] {
+    const list = this.getCharacters().filter((c) => c.id !== id);
+    this.writeJsonAtomic("characters.json", list);
+    return list;
+  }
+  setActiveCharacter(id: string): Settings {
+    return this.saveSettings({ activeCharacterId: id });
+  }
+
+  // ---------- nft cache
+  getNftCache(): NftCache {
+    return this.readJson<NftCache>("nft-cache.json", { items: [] });
+  }
+  saveNftCache(value: unknown): NftCache {
+    if (!value || typeof value !== "object") throw new Error("invalid nft cache");
+    const v = value as NftCache;
+    if (!Array.isArray(v.items)) throw new Error("invalid nft items");
+    this.writeJsonAtomic("nft-cache.json", v);
+    return v;
+  }
+
+  // ---------- sprite mappings
+  getSpriteMappings(): SpriteMappings {
+    return this.readJson<SpriteMappings>("sprite-mappings.json", { collectionRules: [], manualOverrides: [] });
+  }
+  saveSpriteMappings(value: unknown): SpriteMappings {
+    if (!value || typeof value !== "object") throw new Error("invalid mappings");
+    const v = value as SpriteMappings;
+    if (!Array.isArray(v.collectionRules) || !Array.isArray(v.manualOverrides)) throw new Error("invalid mappings shape");
+    this.writeJsonAtomic("sprite-mappings.json", v);
+    return v;
+  }
+  attachSpriteToNft(value: unknown): SpriteMappings {
+    if (!value || typeof value !== "object") throw new Error("invalid attach payload");
+    const v = value as { chain: string; contract: string; tokenId: string; spritePackId?: string; localCharacterId?: string };
+    if (!v.chain || !v.contract || !v.tokenId) throw new Error("invalid attach payload");
+    const mappings = this.getSpriteMappings();
+    const overrides = mappings.manualOverrides.filter((o) => {
+      const x = o as { chain?: string; contract?: string; tokenId?: string };
+      return !(x.chain === v.chain && x.contract?.toLowerCase() === v.contract.toLowerCase() && x.tokenId === v.tokenId);
+    });
+    overrides.push(v);
+    const next: SpriteMappings = { collectionRules: mappings.collectionRules, manualOverrides: overrides };
+    this.writeJsonAtomic("sprite-mappings.json", next);
+    return next;
+  }
+}
