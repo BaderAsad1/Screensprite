@@ -1,0 +1,644 @@
+Build me a complete, production-ready cross-platform desktop app called “SpriteSidekick”.
+
+Concept:
+A Clippy-style desktop companion app for my NFT characters. The app should run on macOS and Windows and show animated NFT sprite characters walking around the user’s screen. Think “Clippy the paperclip,” but for NFT characters, pixel-art characters, or any imported character art.
+
+The app must support:
+1. Local imported sprite characters.
+2. Wallet connection.
+3. Fetching NFTs owned by the connected wallet.
+4. Pulling NFT metadata.
+5. Choosing an NFT as the active desktop companion.
+6. Resolving NFT metadata into a usable sprite if possible.
+7. Falling back gracefully when the NFT only has a static image.
+
+Important implementation direction:
+Use Electron + Vite + TypeScript for the desktop app.
+Use PixiJS for rendering animated sprites.
+Use React for the settings window.
+Use electron-builder for packaging.
+Use Reown AppKit + wagmi + viem for EVM wallet connection.
+Use Alchemy NFT API for EVM NFT inventory and metadata fetching.
+Use a clean adapter architecture so Solana support can be added later.
+Do NOT make this only a web app. It must be a real Electron desktop overlay app.
+Because Replit’s browser preview may not support a native transparent desktop window, also include a browser preview/dev mode that shows the PixiJS sprite behavior in a normal browser canvas.
+
+Core desktop behavior:
+1. Create a transparent, frameless, always-on-top Electron BrowserWindow that covers the primary display’s available work area.
+2. The overlay should have no visible background, no frame, no taskbar entry, and no shadow.
+3. The animated character should walk along the bottom area of the screen, bounce off edges, randomly idle, occasionally hop, and occasionally show a speech bubble.
+4. The window should be click-through when the mouse is not over the sprite.
+5. When the mouse is over the sprite, disable click-through so the user can click the character.
+6. Clicking the character should show a small in-app bubble/menu with actions:
+   - Say something
+   - Change character
+   - Pause walking / Resume walking
+   - Hide character
+   - Open settings
+   - Open NFT picker
+7. Add a system tray/menu bar icon with options:
+   - Show / Hide companion
+   - Pause / Resume
+   - Change character
+   - NFT picker
+   - Settings
+   - Quit
+8. Add a normal settings window, separate from the transparent overlay, for wallet connection, NFT browsing, character importing, and configuration.
+
+Very important wallet/NFT requirements:
+The wallet connection must happen inside the normal settings window, NOT inside the transparent overlay.
+The transparent overlay should only display the selected companion.
+Never ask for seed phrases or private keys.
+Never store private keys.
+Never initiate token transfers.
+Never request transaction signing in the MVP.
+Wallet connection should be read-only.
+The app may ask the wallet to connect and expose the public address.
+The app should use the connected public address to fetch NFT inventory.
+Do not require wallet connection to use the app; local sprites should still work without a wallet.
+
+Wallet support:
+Implement EVM wallet support first.
+Use Reown AppKit with wagmi and viem.
+Support at least:
+- Ethereum mainnet
+- Polygon
+- Base
+- Arbitrum
+- Optimism
+
+Allow the user to configure:
+- WalletConnect / Reown project ID
+- Alchemy API key
+- Enabled chains
+- Preferred IPFS gateway
+
+Do not hard-code real API keys.
+Use environment variables for development:
+- VITE_REOWN_PROJECT_ID
+- VITE_ALCHEMY_API_KEY
+Also allow users to enter their own API keys in settings for packaged desktop builds.
+Store these settings locally and securely where practical.
+
+NFT inventory:
+Create an NFT service that can:
+1. Detect the connected wallet address.
+2. Fetch NFTs owned by the wallet from Alchemy NFT API.
+3. Fetch metadata for each NFT.
+4. Support pagination.
+5. Cache NFT inventory locally.
+6. Allow manual refresh.
+7. Show loading, empty, and error states.
+8. Filter NFTs by collection, chain, name, and whether they are sprite-compatible.
+9. Let the user select one NFT as the active companion.
+
+NFT metadata handling:
+Create a robust NFTMetadataResolver that understands common NFT metadata fields:
+- name
+- description
+- image
+- image_url
+- animation_url
+- external_url
+- attributes
+- properties.files
+- tokenUri
+- contract address
+- token ID
+- collection name
+- chain
+
+Normalize IPFS URLs:
+- ipfs://CID/path should become https://{preferredGateway}/ipfs/CID/path
+- Handle ar://, https://, and data URLs carefully.
+- Reject suspicious or unsupported protocols.
+- Validate file types and MIME types where possible.
+
+Security:
+Treat all NFT metadata as untrusted.
+Do not execute remote HTML or JavaScript from NFT metadata.
+If animation_url points to HTML, do not render it in the Electron app.
+Only use safe visual assets:
+- PNG
+- JPG/JPEG
+- WebP
+- GIF
+- JSON atlas files
+- Sprite sheet PNGs
+- Video only as an optional preview, not as executable content
+Use Electron security best practices:
+- contextIsolation: true
+- nodeIntegration: false
+- sandbox where possible
+- secure preload bridge
+- no direct Node APIs in renderer
+- strict IPC allowlist
+- validate all IPC payloads
+- sanitize all remote URLs
+- cache downloaded NFT assets in the userData directory
+- never let NFT metadata write arbitrary files
+
+NFT-to-sprite resolver:
+This is the most important feature.
+
+Build a resolver pipeline with these steps:
+
+Step 1: Direct sprite metadata detection
+Look for custom metadata fields that may point directly to sprite assets:
+- sprite
+- sprite_url
+- spriteSheet
+- sprite_sheet
+- spritesheet
+- atlas
+- atlas_json
+- animation
+- animations
+- frames
+- properties.files entries with names like walk, idle, sprite, spritesheet, atlas
+
+If found, download and validate the sprite sheet / atlas.
+
+Step 2: GIF or animated image support
+If the NFT has an animated GIF, allow it to be used as a basic animated companion.
+Convert or render it as an animated texture where feasible.
+If full GIF frame extraction is difficult, display it as an animated image fallback.
+
+Step 3: Static image companion fallback
+If the NFT only has a static image, create a “static companion mode”:
+- Use the NFT image as the character.
+- Add a subtle bobbing animation.
+- Add fake walking movement across the screen.
+- Flip horizontally when changing direction.
+- Optionally add tiny footstep shadow or bounce to make it feel alive.
+This makes every NFT usable even when it is not a real sprite.
+
+Step 4: Collection sprite mapping
+Add a local mapping system so certain NFT collections can map tokens or traits to real sprite packs.
+Example mapping file:
+{
+  "collectionRules": [
+    {
+      "chain": "ethereum",
+      "contract": "0x...",
+      "name": "My NFT Characters",
+      "rules": [
+        {
+          "match": { "trait_type": "Species", "value": "Cat" },
+          "spritePack": "cat-default"
+        },
+        {
+          "match": { "trait_type": "Class", "value": "Wizard" },
+          "spritePack": "wizard-default"
+        }
+      ]
+    }
+  ]
+}
+
+This way, if my NFT collection has traits but not actual sprite sheets in metadata, the app can choose the proper sprite based on the NFT’s traits.
+
+Step 5: Manual override
+Let the user manually attach a local sprite sheet to a specific NFT.
+Store a mapping:
+- chain
+- contract address
+- token ID
+- local sprite pack ID
+
+This is critical because many NFT projects will not have sprite data in metadata.
+
+Step 6: Future AI/sprite generation placeholder
+Add a clean placeholder architecture for “generate sprite from NFT image” later, but do not implement AI generation in the MVP unless it can be done safely and locally.
+For now, the MVP should not pretend it can magically create perfect walking sprites from any static NFT image.
+It should use static companion mode or mapped sprite packs.
+
+Sprite engine requirements:
+Use PixiJS.
+Support:
+- Spritesheet PNG + JSON atlas
+- Simple horizontal sprite strip PNG
+- GIF/animated image fallback if practical
+- Static image companion mode
+- Trait-mapped sprite packs
+
+Animations:
+- walk
+- idle
+- hop
+- paused
+- hidden
+
+Movement:
+- Walk along bottom of screen
+- Bounce off edges
+- Random idle pauses
+- Random hops
+- Speech bubbles
+- Cursor hover detection
+- Click interaction
+- Smooth movement on high-DPI displays
+
+Character source types:
+Define TypeScript types like:
+
+type CharacterSource =
+  | LocalSpriteCharacter
+  | NFTSpriteCharacter
+  | NFTStaticImageCharacter
+  | NFTMappedSpriteCharacter
+  | PlaceholderCharacter;
+
+Each character should have:
+- id
+- displayName
+- sourceType
+- previewImage
+- animationMode
+- spriteSheetPath
+- atlasPath
+- imagePath
+- metadata
+- scale
+- animationSpeed
+- walkSpeed
+
+NFT character object should include:
+- chain
+- ownerAddress
+- contractAddress
+- tokenId
+- tokenType
+- collectionName
+- nftName
+- imageUrl
+- animationUrl
+- tokenUri
+- rawMetadata
+- resolvedAssetPath
+- spriteCompatibilityStatus
+- selectedResolverStrategy
+
+Settings UI:
+Build a polished settings window with tabs:
+
+Tab 1: Companion
+- Active companion dropdown
+- Sprite scale slider
+- Walk speed slider
+- Animation speed slider
+- Speech frequency slider
+- Pause/resume toggle
+- Reset position button
+
+Tab 2: Wallet
+- Connect wallet button
+- Disconnect wallet button
+- Display connected address
+- Display current chain
+- Supported chain selector
+- Reown project ID field
+- Alchemy API key field
+- Test connection button
+- Clear wallet cache button
+
+Tab 3: NFT Picker
+- Fetch NFTs button
+- Refresh NFTs button
+- NFT grid with image previews
+- Search/filter by name
+- Filter by collection
+- Filter by chain
+- Badge for:
+  - Sprite detected
+  - GIF detected
+  - Static fallback
+  - Trait mapped
+  - Manual override
+- Select NFT as companion button
+- Preview companion button
+- View metadata button
+- Attach local sprite to this NFT button
+
+Tab 4: Local Sprites
+- Import character button
+- Import spritesheet PNG
+- Optional JSON atlas
+- Frame width
+- Frame height
+- Frame count
+- FPS
+- Animation names
+- Preview animation
+- Save as local character
+
+Tab 5: Sprite Mappings
+- Add collection mapping
+- Contract address
+- Chain
+- Trait type
+- Trait value
+- Sprite pack selection
+- Token-specific override
+- Export mappings
+- Import mappings
+
+Tab 6: Advanced
+- Preferred IPFS gateway
+- Asset cache location
+- Clear downloaded assets
+- Always-on-top toggle
+- Show on all workspaces toggle
+- Launch at startup toggle, off by default
+- Debug logs toggle
+- Open logs folder
+
+Project architecture:
+Create a clean project structure:
+
+/src
+  /main
+    main.ts
+    overlayWindow.ts
+    settingsWindow.ts
+    tray.ts
+    ipc.ts
+    store.ts
+    assetCache.ts
+    nftAssetDownloader.ts
+    urlSanitizer.ts
+  /preload
+    preload.ts
+  /renderer
+    /overlay
+      main.ts
+      OverlayApp.ts
+    /settings
+      main.tsx
+      SettingsApp.tsx
+      /components
+        CompanionTab.tsx
+        WalletTab.tsx
+        NFTPickerTab.tsx
+        LocalSpritesTab.tsx
+        SpriteMappingsTab.tsx
+        AdvancedTab.tsx
+    /sprites
+      SpriteEngine.ts
+      CharacterController.ts
+      CharacterLoader.ts
+      CharacterResolver.ts
+      SpeechBubble.ts
+      Physics.ts
+      StaticImageCompanion.ts
+      GifCompanion.ts
+    /wallet
+      evmWallet.ts
+      reownConfig.ts
+      walletState.ts
+    /nft
+      nftTypes.ts
+      evmNftProvider.ts
+      alchemyNftProvider.ts
+      nftMetadataResolver.ts
+      nftSpriteResolver.ts
+      ipfs.ts
+      collectionMapping.ts
+      nftCache.ts
+  /shared
+    types.ts
+    constants.ts
+    validators.ts
+/assets
+  /characters
+    /default
+      manifest.json
+      placeholder-sprite.png
+  /sprite-packs
+    /cat-default
+    /wizard-default
+/build
+  /icons
+/scripts
+  generatePlaceholderSprite.ts
+.github/workflows
+  build.yml
+
+Electron requirements:
+- Main process creates the overlay BrowserWindow with:
+  transparent: true
+  frame: false
+  alwaysOnTop: true
+  skipTaskbar: true
+  hasShadow: false
+  resizable: false
+  movable: false
+  fullscreenable: false
+  backgroundColor: '#00000000'
+  webPreferences:
+    contextIsolation: true
+    nodeIntegration: false
+    sandbox: true where possible
+    preload: secure preload path
+- Use Electron screen API to size overlay to the primary display work area.
+- Listen for display changes and resize/reposition overlay.
+- Use setAlwaysOnTop.
+- Use setVisibleOnAllWorkspaces where supported.
+- Use setIgnoreMouseEvents(true, { forward: true }) when cursor is outside the sprite hitbox.
+- Use IPC from renderer to main process to toggle click-through when cursor enters/leaves sprite hitbox.
+- Never expose raw Node APIs to renderer.
+
+PixiJS rendering requirements:
+- Transparent canvas.
+- Load local spritesheets.
+- Load cached NFT visual assets.
+- Load mapped sprite packs.
+- Load static NFT images into static companion mode.
+- Support AnimatedSprite.
+- Slice simple sprite strips manually.
+- Keep sprite near bottom of screen.
+- Flip sprite horizontally when changing direction.
+- Avoid jitter on high-DPI displays.
+- Use a clear CharacterController state machine:
+  - walking
+  - idle
+  - hopping
+  - paused
+  - hidden
+
+NFT API implementation:
+Create an interface:
+
+interface NFTProvider {
+  getOwnedNFTs(params: {
+    ownerAddress: string;
+    chains: ChainId[];
+    cursor?: string;
+  }): Promise<NFTPage>;
+
+  getNFTMetadata(params: {
+    chain: ChainId;
+    contractAddress: string;
+    tokenId: string;
+  }): Promise<NFTMetadata>;
+}
+
+Implement:
+- AlchemyEvmNFTProvider
+
+Alchemy provider should:
+- Support Ethereum, Polygon, Base, Arbitrum, Optimism if available.
+- Use pagination.
+- Normalize returned metadata.
+- Handle rate limits.
+- Cache responses.
+- Show useful error messages if API key is missing or invalid.
+
+Also add a DirectContractMetadataProvider fallback using viem:
+- ERC721 tokenURI(contract, tokenId)
+- ERC1155 uri(contract, tokenId)
+- Fetch returned metadata URI
+- Normalize IPFS URLs
+- Parse JSON metadata
+This fallback is useful when the NFT API does not return a specific asset.
+
+Solana future architecture:
+Do not fully implement Solana unless time permits, but create placeholder adapter interfaces for:
+- Solana wallet adapter
+- Helius DAS API getAssetsByOwner
+- Solana metadata normalization
+Make it clear in README that MVP is EVM-first, with Solana adapter hooks ready.
+
+Local storage:
+Use app.getPath('userData').
+Store:
+- settings.json
+- characters.json
+- nft-cache.json
+- wallet-cache.json
+- sprite-mappings.json
+- asset-cache directory
+
+Create safe helper functions:
+- getSettings()
+- saveSettings()
+- getCharacters()
+- addCharacter()
+- setActiveCharacter()
+- getNFTCache()
+- saveNFTCache()
+- getSpriteMappings()
+- saveSpriteMappings()
+- attachSpriteToNFT()
+- resolveNFTToCharacter()
+
+Handle corrupted JSON gracefully by backing it up and recreating defaults.
+
+Asset cache:
+When an NFT is selected:
+1. Download its image/sprite asset into userData asset cache.
+2. Validate file type.
+3. Store local path.
+4. Use local cached asset for the overlay.
+5. Refresh only when user requests refresh or metadata changes.
+
+Do not hotlink remote NFT images in the overlay forever.
+Do not repeatedly fetch the same remote image every time the app launches.
+
+Speech bubble:
+Add playful lines like:
+- “gm.”
+- “I found my wallet.”
+- “Still non-fungible.”
+- “Walking the desktop chain.”
+- “Right-click me for alpha.”
+- “I’m not Clippy. I’m rarer.”
+
+Packaging:
+Use electron-builder.
+Add scripts:
+- npm run dev
+- npm run dev:web
+- npm run build
+- npm run start
+- npm run dist
+- npm run dist:win
+- npm run dist:mac
+
+Configure:
+- Windows NSIS output
+- macOS dmg and zip output
+- Placeholder app icons
+- GitHub Actions workflow with macOS and Windows runners
+- No required code signing secrets for MVP
+- Commented placeholders for future signing/notarization
+
+Replit compatibility:
+- The project must install and run in Replit without hidden manual steps.
+- Native Electron overlay may not display in Replit preview, so include npm run dev:web for a normal browser preview.
+- Web preview should include:
+  - PixiJS companion preview
+  - Static mock NFT data
+  - Mock wallet mode
+  - Mock NFT picker
+- The real Electron app should work locally on macOS and Windows.
+- Include clear README instructions for:
+  - Running web preview in Replit
+  - Running Electron locally
+  - Creating a Reown/WalletConnect project ID
+  - Creating an Alchemy API key
+  - Connecting wallet
+  - Fetching owned NFTs
+  - Selecting an NFT companion
+  - Adding sprite metadata
+  - Adding collection trait mappings
+  - Importing local sprites
+  - Packaging for Windows
+  - Packaging for macOS
+
+Built-in demo:
+Include:
+1. One built-in placeholder sprite character.
+2. Mock NFT metadata examples:
+   - NFT with direct sprite_sheet field
+   - NFT with GIF animation_url
+   - NFT with only static image
+   - NFT resolved by trait mapping
+3. Demo collection mapping file.
+4. Demo NFT picker data for Replit web preview.
+
+Quality requirements:
+- No pseudocode.
+- Generate real working files.
+- Use strict TypeScript.
+- Handle errors gracefully.
+- Add useful but not excessive comments.
+- Make the UI polished but simple.
+- Keep dependencies reasonable.
+- Avoid unnecessary backend/server/database.
+- Do not use blockchain writes in MVP.
+- Do not ask me for assets before building.
+- Use placeholder assets and make importing real NFT sprites easy later.
+- After building, run install/build checks and fix errors.
+
+Deliverables:
+1. Complete working Electron/Vite/TypeScript project.
+2. Transparent desktop companion overlay.
+3. PixiJS sprite engine.
+4. Settings window.
+5. Tray/menu bar controls.
+6. Local character import system.
+7. Wallet connection in settings window.
+8. EVM NFT inventory fetch.
+9. NFT metadata resolver.
+10. NFT-to-sprite resolver.
+11. Static NFT companion fallback.
+12. Collection trait-to-sprite mapping system.
+13. Manual NFT-to-local-sprite override.
+14. Local persistent settings.
+15. Local NFT/asset cache.
+16. Browser preview mode for Replit.
+17. electron-builder packaging config for macOS and Windows.
+18. README with exact commands and examples.
+
+Make the first version fun, secure, and demoable immediately.
