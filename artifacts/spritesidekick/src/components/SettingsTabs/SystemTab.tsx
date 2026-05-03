@@ -62,16 +62,42 @@ export function SystemTab() {
       </Card>
 
       <Card>
-        <CardHeader><CardTitle>Cache</CardTitle></CardHeader>
+        <CardHeader><CardTitle>Cache & diagnostics</CardTitle></CardHeader>
         <CardContent className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => {
-            try {
-              localStorage.removeItem("spritesidekick:nft-cache");
-              window.location.reload();
-            } catch { /* ignore */ }
+          <Button variant="outline" onClick={async () => {
+            const bridge = (window as unknown as { spritesidekick?: { invoke: (ch: string, payload?: unknown) => Promise<unknown> } }).spritesidekick;
+            if (bridge) {
+              // Desktop: clear the persisted JSON cache via IPC. Settings are
+              // re-hydrated on next launch.
+              try { await bridge.invoke("nft:cache:clear"); } catch { /* ignore */ }
+            } else {
+              try { localStorage.removeItem("spritesidekick:nft-cache"); } catch { /* ignore */ }
+            }
+            window.location.reload();
           }}>Clear NFT cache</Button>
-          <Button variant="ghost" onClick={() => {
-            try { localStorage.clear(); window.location.reload(); } catch { /* ignore */ }
+          <Button variant="outline" onClick={async () => {
+            const bridge = (window as unknown as { spritesidekick?: { invoke: (ch: string, payload?: unknown) => Promise<unknown> } }).spritesidekick;
+            if (bridge) {
+              // Desktop: clears the on-disk asset cache directory used by the
+              // asset:download IPC (downloaded sprite sheets, etc.).
+              try { await bridge.invoke("asset:clearCache"); } catch { /* ignore */ }
+            }
+          }}>Clear asset cache</Button>
+          {isElectron && (
+            <Button variant="outline" onClick={async () => {
+              const bridge = (window as unknown as { spritesidekick?: { invoke: (ch: string, payload?: unknown) => Promise<unknown> } }).spritesidekick;
+              try { await bridge?.invoke("logs:open"); } catch { /* ignore */ }
+            }}>Open logs folder</Button>
+          )}
+          <Button variant="ghost" onClick={async () => {
+            const bridge = (window as unknown as { spritesidekick?: { invoke: (ch: string, payload?: unknown) => Promise<unknown> } }).spritesidekick;
+            if (bridge) {
+              // Desktop: nuke every persisted JSON file under userData via IPC.
+              try { await bridge.invoke("settings:reset"); } catch { /* ignore */ }
+            } else {
+              try { localStorage.clear(); } catch { /* ignore */ }
+            }
+            window.location.reload();
           }}>Reset all settings</Button>
         </CardContent>
       </Card>

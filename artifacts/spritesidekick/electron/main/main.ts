@@ -18,6 +18,8 @@ const IPC = {
   SET_ACTIVE_CHARACTER: "characters:setActive",
   GET_NFT_CACHE: "nft:cache:get",
   SAVE_NFT_CACHE: "nft:cache:save",
+  CLEAR_NFT_CACHE: "nft:cache:clear",
+  RESET_SETTINGS: "settings:reset",
   GET_WALLET_CACHE: "wallet:cache:get",
   SAVE_WALLET_CACHE: "wallet:cache:save",
   GET_SPRITE_MAPPINGS: "sprite:mappings:get",
@@ -62,7 +64,15 @@ function safeSendOverlay(channel: string, payload: unknown) {
 
 function setupIpc(): void {
   ipcMain.handle(IPC.GET_SETTINGS, () => store.getSettings());
-  ipcMain.handle(IPC.SAVE_SETTINGS, (_e, value: unknown) => store.saveSettings(value));
+  ipcMain.handle(IPC.SAVE_SETTINGS, (_e, value: unknown) => {
+    // If activeCharacterId is being set via a generic settings save (e.g. the
+    // overlay action bubble updating renderer state), make sure the tray
+    // radio reflects the change too.
+    const before = store.getSettings().activeCharacterId;
+    const r = store.saveSettings(value);
+    if (r.activeCharacterId !== before) refreshTrayMenu();
+    return r;
+  });
   ipcMain.handle(IPC.GET_CHARACTERS, () => store.getCharacters());
   ipcMain.handle(IPC.ADD_CHARACTER, (_e, value: unknown) => {
     const r = store.addCharacter(value);
@@ -88,6 +98,12 @@ function setupIpc(): void {
   });
   ipcMain.handle(IPC.GET_NFT_CACHE, () => store.getNftCache());
   ipcMain.handle(IPC.SAVE_NFT_CACHE, (_e, value: unknown) => store.saveNftCache(value));
+  ipcMain.handle(IPC.CLEAR_NFT_CACHE, () => store.clearNftCache());
+  ipcMain.handle(IPC.RESET_SETTINGS, () => {
+    const r = store.resetAll();
+    refreshTrayMenu();
+    return r;
+  });
   ipcMain.handle(IPC.GET_WALLET_CACHE, () => store.getWalletCache());
   ipcMain.handle(IPC.SAVE_WALLET_CACHE, (_e, value: unknown) => store.saveWalletCache(value));
   ipcMain.handle(IPC.GET_SPRITE_MAPPINGS, () => store.getSpriteMappings());

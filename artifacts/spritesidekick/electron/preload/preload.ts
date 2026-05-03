@@ -10,6 +10,8 @@ const CHANNELS = [
   "characters:setActive",
   "nft:cache:get",
   "nft:cache:save",
+  "nft:cache:clear",
+  "settings:reset",
   "wallet:cache:get",
   "wallet:cache:save",
   "sprite:mappings:get",
