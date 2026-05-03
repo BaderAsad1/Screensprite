@@ -14,9 +14,12 @@ export type ResolverStrategy =
   | "direct-sprite"
   | "gif"
   | "static-image"
+  | "ai-generated"
   | "trait-mapped"
   | "manual-override"
   | "placeholder";
+
+export type AiSpriteProvider = "none" | "replicate" | "fal" | "openai";
 
 export interface CharacterBase {
   id: string;
@@ -146,6 +149,15 @@ export interface ManualOverride {
   tokenId: string;
   spritePackId?: string;
   localCharacterId?: string;
+  /** When true, the resolver pipeline tries to AI-generate a sprite sheet from the static image. */
+  aiGenerate?: boolean;
+}
+
+export interface AiSpriteGenerationResult {
+  spriteSheetUrl: string;
+  atlasUrl?: string;
+  /** Local file:// URL after caching, when generated via the desktop app. */
+  localUrl?: string;
 }
 
 export interface SpriteMappingsFile {
@@ -172,6 +184,9 @@ export interface AppSettings {
   launchAtStartup: boolean;
   debugLogs: boolean;
   activeCharacterId?: string;
+  aiSpriteProvider?: AiSpriteProvider;
+  aiSpriteApiKey?: string;
+  aiSpriteModel?: string;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {

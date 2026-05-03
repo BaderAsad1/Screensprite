@@ -157,15 +157,52 @@ function matchCollectionMapping(
   return null;
 }
 
-/** Placeholder hook for future AI sprite generation. */
-export interface AiSpriteGenerator {
-  isAvailable(): boolean;
-  generate(input: { imageUrl: string }): Promise<{ spriteSheetUrl: string; atlasUrl?: string } | null>;
-}
+/**
+ * Async variant of `resolveNFTSprite` that inserts an optional AI sprite
+ * generation step. Behaviorally, this only intercepts the resolver when the
+ * sync pipeline already short-circuited at the static-image step AND the
+ * per-NFT `aiGenerate` opt-in is set on the matching manual-override entry.
+ * (Earlier strategies — direct sprite, GIF — still win, and downstream
+ * strategies like trait-mapped / manual-override are not re-evaluated since
+ * the sync pipeline already returned static-image for this token.) If the
+ * generator returns null (no API key, model not configured, network error,
+ * unsupported response shape, etc.) the resolver falls back to the original
+ * static-image resolution.
+ */
+export async function resolveNFTSpriteAsync(
+  nft: NFTItem,
+  meta: NormalizedNFTMetadata,
+  mappings: SpriteMappingsFile,
+  preferredIpfsGateway: string,
+  aiGenerate?: (imageUrl: string) => Promise<{ spriteSheetUrl: string; atlasUrl?: string; localUrl?: string } | null>,
+): Promise<SpriteResolution> {
+  const sync = resolveNFTSprite(nft, meta, mappings, preferredIpfsGateway);
 
-export const aiSpriteGenerator: AiSpriteGenerator = {
-  isAvailable: () => false,
-  async generate() {
-    return null;
-  },
-};
+  // Only intercept the static-image step when the user has opted in for this token.
+  if (sync.strategy !== "static-image" || !aiGenerate) return sync;
+
+  const optedIn = mappings.manualOverrides.some(
+    (m) =>
+      m.aiGenerate === true &&
+      m.chain === nft.chain &&
+      m.contract.toLowerCase() === nft.contractAddress.toLowerCase() &&
+      m.tokenId === nft.tokenId,
+  );
+  if (!optedIn || !sync.imageUrl) return sync;
+
+  try {
+    const result = await aiGenerate(sync.imageUrl);
+    if (result?.spriteSheetUrl) {
+      return {
+        strategy: "ai-generated",
+        status: "sprite-detected",
+        spriteSheetUrl: result.localUrl ?? result.spriteSheetUrl,
+        atlasUrl: result.atlasUrl,
+        imageUrl: sync.imageUrl,
+      };
+    }
+  } catch {
+    /* fall through to static-image */
+  }
+  return sync;
+}

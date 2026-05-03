@@ -37,6 +37,9 @@ export const settingsSchema = z.object({
   launchAtStartup: z.boolean().default(false),
   debugLogs: z.boolean().default(false),
   activeCharacterId: z.string().optional(),
+  aiSpriteProvider: z.enum(["none", "replicate", "fal", "openai"]).optional(),
+  aiSpriteApiKey: z.string().optional(),
+  aiSpriteModel: z.string().optional(),
 });
 
 export const evmAddressSchema = z
@@ -68,6 +71,7 @@ export const manualOverrideSchema = z.object({
   tokenId: z.string(),
   spritePackId: z.string().optional(),
   localCharacterId: z.string().optional(),
+  aiGenerate: z.boolean().optional(),
 });
 
 export const spriteMappingsSchema = z.object({

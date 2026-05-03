@@ -7,7 +7,9 @@ import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { useAppState } from "../../store/AppStateProvider";
-import { nftToCharacter } from "../../sprites/CharacterResolver";
+import { nftToCharacterAsync } from "../../sprites/CharacterResolver";
+import type { AiSpriteGenerationResult } from "../../shared/types";
+import { createAiSpriteGenerator } from "../../nft/aiSpriteProviders";
 import { AlchemyEvmNFTProvider, MissingAlchemyKeyError } from "../../nft/alchemyNftProvider";
 import { HeliusSolanaNFTProvider, MissingHeliusKeyError } from "../../nft/heliusNftProvider";
 import { evmAddressSchema, solanaAddressSchema } from "../../shared/validators";
@@ -86,11 +88,37 @@ export function NftsTab() {
   async function importNft(nftIndex: number) {
     const nft = nfts[nftIndex];
     if (!nft) return;
-    const character = nftToCharacter({
+    const bridge = (window as unknown as {
+      spritesidekick?: { invoke: (channel: string, payload?: unknown) => Promise<unknown> };
+    }).spritesidekick;
+    const provider = settings.aiSpriteProvider ?? "none";
+    const generator = createAiSpriteGenerator({
+      provider,
+      apiKey: settings.aiSpriteApiKey,
+      model: settings.aiSpriteModel,
+    });
+    const aiGenerate = generator.isAvailable()
+      ? async (imageUrl: string): Promise<AiSpriteGenerationResult | null> => {
+          const result = await generator.generate({ imageUrl });
+          if (!result?.spriteSheetUrl) return null;
+          // When running in Electron, cache the generated sheet on disk via
+          // the existing asset:download IPC (8 MB cap + MIME guards). In the
+          // web preview the remote URL is used directly.
+          if (!bridge) return result;
+          try {
+            const cached = (await bridge.invoke("asset:download", result.spriteSheetUrl)) as { localUrl?: string };
+            return { ...result, localUrl: cached?.localUrl };
+          } catch {
+            return result;
+          }
+        }
+      : undefined;
+    const character = await nftToCharacterAsync({
       nft,
       meta: nft.rawMetadata ?? { name: nft.nftName, imageUrl: nft.imageUrl, raw: {} },
       mappings,
       preferredIpfsGateway: settings.preferredIpfsGateway,
+      aiGenerate,
     });
     if (characters.find((c) => c.id === character.id)) {
       updateSettings({ activeCharacterId: character.id });

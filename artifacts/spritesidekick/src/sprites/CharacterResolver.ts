@@ -1,5 +1,5 @@
-import type { CharacterSource, NFTItem, NormalizedNFTMetadata, SpriteMappingsFile } from "../shared/types";
-import { resolveNFTSprite } from "../nft/nftSpriteResolver";
+import type { CharacterSource, NFTItem, NormalizedNFTMetadata, SpriteMappingsFile, AiSpriteGenerationResult } from "../shared/types";
+import { resolveNFTSprite, resolveNFTSpriteAsync, type SpriteResolution } from "../nft/nftSpriteResolver";
 import { listSpritePacks } from "./spritePacks";
 
 /**
@@ -16,11 +16,58 @@ export function nftToCharacter(opts: {
   resolveAsset?: (url: string) => string;
 }): CharacterSource {
   const resolution = resolveNFTSprite(opts.nft, opts.meta, opts.mappings, opts.preferredIpfsGateway);
-  const id = `nft:${opts.nft.chain}:${opts.nft.contractAddress}:${opts.nft.tokenId}`;
-  const displayName = opts.nft.nftName ?? opts.meta.name ?? `${opts.nft.collectionName ?? "NFT"} #${opts.nft.tokenId}`;
-  const resolve = (u?: string) => (u ? opts.resolveAsset?.(u) ?? u : undefined);
+  return resolutionToCharacter(opts.nft, opts.meta, resolution, opts.resolveAsset);
+}
+
+/**
+ * Async variant of `nftToCharacter`. When `aiGenerate` is supplied and the
+ * NFT has opted in (per the manual-override entry's `aiGenerate` flag), the
+ * resolver attempts AI sprite generation in place of the static-image step.
+ */
+export async function nftToCharacterAsync(opts: {
+  nft: NFTItem;
+  meta: NormalizedNFTMetadata;
+  mappings: SpriteMappingsFile;
+  preferredIpfsGateway: string;
+  resolveAsset?: (url: string) => string;
+  aiGenerate?: (imageUrl: string) => Promise<AiSpriteGenerationResult | null>;
+}): Promise<CharacterSource> {
+  const resolution = await resolveNFTSpriteAsync(
+    opts.nft,
+    opts.meta,
+    opts.mappings,
+    opts.preferredIpfsGateway,
+    opts.aiGenerate,
+  );
+  return resolutionToCharacter(opts.nft, opts.meta, resolution, opts.resolveAsset);
+}
+
+function resolutionToCharacter(
+  nft: NFTItem,
+  meta: NormalizedNFTMetadata,
+  resolution: SpriteResolution,
+  resolveAsset?: (url: string) => string,
+): CharacterSource {
+  const id = `nft:${nft.chain}:${nft.contractAddress}:${nft.tokenId}`;
+  const displayName = nft.nftName ?? meta.name ?? `${nft.collectionName ?? "NFT"} #${nft.tokenId}`;
+  const resolve = (u?: string) => (u ? resolveAsset?.(u) ?? u : undefined);
+  const opts = { nft };
 
   switch (resolution.strategy) {
+    case "ai-generated":
+      return {
+        id,
+        sourceType: "nft-sprite",
+        displayName,
+        animationMode: "strip",
+        previewImage: resolve(nft.imageUrl),
+        spriteSheetPath: resolution.spriteSheetUrl ?? "",
+        atlasPath: resolution.atlasUrl,
+        scale: 1,
+        animationSpeed: 1,
+        walkSpeed: 60,
+        nft: { chain: nft.chain, contractAddress: nft.contractAddress, tokenId: nft.tokenId },
+      };
     case "direct-sprite":
       return {
         id,
