@@ -26,56 +26,18 @@ export function resolveNFTSprite(
   mappings: SpriteMappingsFile,
   preferredIpfsGateway: string,
 ): SpriteResolution {
-  // Spec ordering: 1. direct sprite -> 2. animated GIF -> 3. static image
-  // fallback -> 4. trait-mapped -> 5. manual override -> 6. placeholder.
+  // Resolver precedence (user intent first):
+  //   1. Manual per-token override (authoritative — user picked this exact sprite)
+  //   2. Direct sprite metadata embedded in the NFT
+  //   3. Animated GIF
+  //   4. Collection / trait mapping (collection-wide rule the user configured)
+  //   5. Static image fallback (last automatic fallback before placeholder)
+  //   6. Placeholder
   // Each step short-circuits on success.
 
-  // 1. Direct sprite metadata
-  const direct = findDirectSpriteAsset(meta, preferredIpfsGateway);
-  if (direct.spriteSheetUrl) {
-    return {
-      strategy: "direct-sprite",
-      status: "sprite-detected",
-      spriteSheetUrl: direct.spriteSheetUrl,
-      atlasUrl: direct.atlasUrl,
-    };
-  }
-
-  // 2. Animated GIF
-  const gifUrl = meta.animationUrl && looksLikeGifUrl(meta.animationUrl)
-    ? meta.animationUrl
-    : meta.imageUrl && looksLikeGifUrl(meta.imageUrl)
-    ? meta.imageUrl
-    : undefined;
-  if (gifUrl) {
-    return { strategy: "gif", status: "gif-detected", gifUrl };
-  }
-
-  // 3. Static image fallback
-  const staticImg = meta.imageUrl && looksLikeImageUrl(meta.imageUrl)
-    ? meta.imageUrl
-    : meta.image && looksLikeImageUrl(meta.image)
-    ? meta.image
-    : meta.imageUrl ?? meta.image;
-  if (staticImg) {
-    return {
-      strategy: "static-image",
-      status: "static-fallback",
-      imageUrl: staticImg,
-    };
-  }
-
-  // 4. Collection trait mapping
-  const mapped = matchCollectionMapping(nft, meta, mappings.collectionRules);
-  if (mapped) {
-    return {
-      strategy: "trait-mapped",
-      status: "trait-mapped",
-      spritePackId: mapped,
-    };
-  }
-
-  // 5. Manual per-token override
+  // 1. Manual per-token override — authoritative. Must run before automatic
+  // fallbacks so a user-selected sprite/character always wins, even when the
+  // NFT also has a usable image.
   const override = mappings.manualOverrides.find(
     (m) =>
       m.chain === nft.chain &&
@@ -88,6 +50,52 @@ export function resolveNFTSprite(
       status: "manual-override",
       spritePackId: override.spritePackId,
       localCharacterId: override.localCharacterId,
+    };
+  }
+
+  // 2. Direct sprite metadata
+  const direct = findDirectSpriteAsset(meta, preferredIpfsGateway);
+  if (direct.spriteSheetUrl) {
+    return {
+      strategy: "direct-sprite",
+      status: "sprite-detected",
+      spriteSheetUrl: direct.spriteSheetUrl,
+      atlasUrl: direct.atlasUrl,
+    };
+  }
+
+  // 3. Animated GIF
+  const gifUrl = meta.animationUrl && looksLikeGifUrl(meta.animationUrl)
+    ? meta.animationUrl
+    : meta.imageUrl && looksLikeGifUrl(meta.imageUrl)
+    ? meta.imageUrl
+    : undefined;
+  if (gifUrl) {
+    return { strategy: "gif", status: "gif-detected", gifUrl };
+  }
+
+  // 4. Collection trait mapping — runs before static-image so a user-defined
+  // collection rule beats the generic image fallback.
+  const mapped = matchCollectionMapping(nft, meta, mappings.collectionRules);
+  if (mapped) {
+    return {
+      strategy: "trait-mapped",
+      status: "trait-mapped",
+      spritePackId: mapped,
+    };
+  }
+
+  // 5. Static image fallback
+  const staticImg = meta.imageUrl && looksLikeImageUrl(meta.imageUrl)
+    ? meta.imageUrl
+    : meta.image && looksLikeImageUrl(meta.image)
+    ? meta.image
+    : meta.imageUrl ?? meta.image;
+  if (staticImg) {
+    return {
+      strategy: "static-image",
+      status: "static-fallback",
+      imageUrl: staticImg,
     };
   }
 
