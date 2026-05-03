@@ -1,4 +1,4 @@
-import type { ChainId } from "./constants";
+import type { ChainId, SolanaCluster, WalletKind } from "./constants";
 
 export type AnimationMode = "spritesheet" | "strip" | "gif" | "static" | "placeholder";
 
@@ -156,6 +156,9 @@ export interface SpriteMappingsFile {
 export interface AppSettings {
   reownProjectId: string;
   alchemyApiKey: string;
+  heliusApiKey: string;
+  walletKind: WalletKind;
+  solanaCluster: SolanaCluster;
   enabledChains: ChainId[];
   preferredIpfsGateway: string;
   scale: number;
@@ -174,6 +177,9 @@ export interface AppSettings {
 export const DEFAULT_SETTINGS: AppSettings = {
   reownProjectId: "",
   alchemyApiKey: "",
+  heliusApiKey: "",
+  walletKind: "evm",
+  solanaCluster: "mainnet",
   enabledChains: ["ethereum", "polygon", "base", "arbitrum", "optimism"],
   preferredIpfsGateway: "https://ipfs.io",
   scale: 1,

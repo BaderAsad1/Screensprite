@@ -8,7 +8,24 @@ export const SUPPORTED_CHAINS = [
   { id: "optimism", name: "Optimism", chainId: 10, alchemyHost: "opt-mainnet.g.alchemy.com" },
 ] as const;
 
-export type ChainId = (typeof SUPPORTED_CHAINS)[number]["id"];
+export type EvmChainId = (typeof SUPPORTED_CHAINS)[number]["id"];
+export type SolanaChainId = "solana";
+export type ChainId = EvmChainId | SolanaChainId;
+
+export const SOLANA_CLUSTERS = ["mainnet", "devnet"] as const;
+export type SolanaCluster = (typeof SOLANA_CLUSTERS)[number];
+
+// Helius does not expose a public testnet DAS endpoint, so we only ship the
+// two clusters Helius actually serves and use them everywhere.
+export const HELIUS_RPC_HOSTS: Record<SolanaCluster, string> = {
+  mainnet: "mainnet.helius-rpc.com",
+  devnet: "devnet.helius-rpc.com",
+};
+
+// Base58 (no 0/O/I/l) length 32-44 — Phantom/Backpack public keys.
+export const SOLANA_ADDRESS_REGEX = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
+export type WalletKind = "evm" | "solana";
 
 export const DEFAULT_IPFS_GATEWAY = "https://ipfs.io";
 

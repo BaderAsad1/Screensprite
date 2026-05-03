@@ -2,7 +2,7 @@ import { createPublicClient, http, type PublicClient } from "viem";
 import { mainnet, polygon, base, arbitrum, optimism } from "viem/chains";
 import { normalizeAssetUrl } from "./ipfs";
 import { normalizeNFTMetadata } from "./nftMetadataResolver";
-import type { ChainId } from "../shared/constants";
+import type { EvmChainId } from "../shared/constants";
 import type { NormalizedNFTMetadata } from "../shared/types";
 
 const ERC721_ABI = [
@@ -31,7 +31,7 @@ const CHAINS = {
   base,
   arbitrum,
   optimism,
-} satisfies Record<ChainId, unknown>;
+} satisfies Record<EvmChainId, unknown>;
 
 /**
  * Fallback metadata fetcher using viem and on-chain tokenURI/uri.
@@ -39,11 +39,11 @@ const CHAINS = {
  */
 export class DirectContractMetadataProvider {
   readonly name = "viem-direct";
-  private clients = new Map<ChainId, PublicClient>();
+  private clients = new Map<EvmChainId, PublicClient>();
 
   constructor(private readonly gateway: string) {}
 
-  private getClient(chain: ChainId): PublicClient {
+  private getClient(chain: EvmChainId): PublicClient {
     let c = this.clients.get(chain);
     if (!c) {
       c = createPublicClient({
@@ -56,7 +56,7 @@ export class DirectContractMetadataProvider {
   }
 
   async fetchMetadata(params: {
-    chain: ChainId;
+    chain: EvmChainId;
     contractAddress: string;
     tokenId: string;
     standard?: "ERC721" | "ERC1155";

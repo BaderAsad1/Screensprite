@@ -9,7 +9,8 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { useAppState } from "../../store/AppStateProvider";
 import { nftToCharacter } from "../../sprites/CharacterResolver";
 import { AlchemyEvmNFTProvider, MissingAlchemyKeyError } from "../../nft/alchemyNftProvider";
-import { evmAddressSchema } from "../../shared/validators";
+import { HeliusSolanaNFTProvider, MissingHeliusKeyError } from "../../nft/heliusNftProvider";
+import { evmAddressSchema, solanaAddressSchema } from "../../shared/validators";
 import { MOCK_NFTS } from "../../demo/mockNfts";
 
 export function NftsTab() {
@@ -21,33 +22,60 @@ export function NftsTab() {
   async function refresh(addressOverride?: string) {
     setError(null);
     const address = addressOverride ?? walletState.address ?? "";
+    const isSolana = settings.walletKind === "solana";
     try {
-      const validated = evmAddressSchema.safeParse(address);
+      const validated = isSolana
+        ? solanaAddressSchema.safeParse(address)
+        : evmAddressSchema.safeParse(address);
       if (!validated.success) {
         if (!isElectron) {
           // Use mock data in browser preview
           setNfts(MOCK_NFTS);
           return;
         }
-        throw new Error("Connect a wallet or paste a valid 0x… address.");
+        throw new Error(
+          isSolana
+            ? "Connect Phantom/Backpack or paste a valid Solana address."
+            : "Connect a wallet or paste a valid 0x… address.",
+        );
       }
       setRefreshing(true);
-      if (!settings.alchemyApiKey) {
-        if (!isElectron) {
-          setNfts(MOCK_NFTS);
-          return;
+      if (isSolana) {
+        if (!settings.heliusApiKey) {
+          if (!isElectron) {
+            setNfts(MOCK_NFTS);
+            return;
+          }
+          throw new MissingHeliusKeyError();
         }
-        throw new MissingAlchemyKeyError();
+        const provider = new HeliusSolanaNFTProvider({
+          apiKey: settings.heliusApiKey,
+          cluster: settings.solanaCluster,
+          preferredIpfsGateway: settings.preferredIpfsGateway,
+        });
+        const page = await provider.getOwnedNFTs({
+          ownerAddress: validated.data,
+          chains: ["solana"],
+        });
+        setNfts(page.items);
+      } else {
+        if (!settings.alchemyApiKey) {
+          if (!isElectron) {
+            setNfts(MOCK_NFTS);
+            return;
+          }
+          throw new MissingAlchemyKeyError();
+        }
+        const provider = new AlchemyEvmNFTProvider({
+          apiKey: settings.alchemyApiKey,
+          preferredIpfsGateway: settings.preferredIpfsGateway,
+        });
+        const page = await provider.getOwnedNFTs({
+          ownerAddress: validated.data,
+          chains: settings.enabledChains.filter((c) => c !== "solana"),
+        });
+        setNfts(page.items);
       }
-      const provider = new AlchemyEvmNFTProvider({
-        apiKey: settings.alchemyApiKey,
-        preferredIpfsGateway: settings.preferredIpfsGateway,
-      });
-      const page = await provider.getOwnedNFTs({
-        ownerAddress: validated.data,
-        chains: settings.enabledChains,
-      });
-      setNfts(page.items);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to fetch NFTs");
     } finally {
@@ -81,7 +109,12 @@ export function NftsTab() {
             <div className="grid gap-1.5">
               <Label>Wallet address</Label>
               <Input
-                placeholder={walletState.address ?? "0x… (or connect wallet in Wallet tab)"}
+                placeholder={
+                  walletState.address ??
+                  (settings.walletKind === "solana"
+                    ? "Solana address (or connect Phantom/Backpack in Wallet tab)"
+                    : "0x… (or connect wallet in Wallet tab)")
+                }
                 value={manualAddress}
                 onChange={(e) => setManualAddress(e.target.value)}
                 className="w-[420px] max-w-full"
@@ -96,7 +129,8 @@ export function NftsTab() {
           </div>
           {!isElectron && (
             <p className="text-xs text-muted-foreground">
-              Web preview uses mock NFTs by default. The desktop app fetches real NFTs via Alchemy.
+              Web preview uses mock NFTs by default. The desktop app fetches real NFTs via{" "}
+              {settings.walletKind === "solana" ? "Helius DAS" : "Alchemy"}.
             </p>
           )}
           {error && (

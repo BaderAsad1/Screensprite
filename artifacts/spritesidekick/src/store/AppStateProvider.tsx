@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { DEFAULT_SETTINGS, type AppSettings, type CharacterSource, type NFTItem, type SpriteMappingsFile } from "../shared/types";
 import { settingsSchema, spriteMappingsSchema } from "../shared/validators";
-import { MockWalletAdapter, type WalletAdapter } from "../wallet/walletAdapter";
+import { MockWalletAdapter, PhantomBackpackSolanaAdapter, type WalletAdapter } from "../wallet/walletAdapter";
 import { MOCK_NFTS } from "../demo/mockNfts";
 import { placeholderCharacter } from "../sprites/CharacterResolver";
 
@@ -27,6 +27,13 @@ interface AppStateValue {
 }
 
 const Ctx = createContext<AppStateValue | null>(null);
+
+function buildWalletAdapter(settings: AppSettings): WalletAdapter {
+  if (settings.walletKind === "solana") {
+    return new PhantomBackpackSolanaAdapter({ cluster: settings.solanaCluster });
+  }
+  return new MockWalletAdapter();
+}
 
 function safeParse<T>(raw: string | null, fallback: T, parser?: (v: unknown) => T): T {
   if (!raw) return fallback;
@@ -84,12 +91,36 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     try { localStorage.setItem(MAPPINGS_KEY, JSON.stringify(mappings)); } catch { /* ignore */ }
   }, [mappings]);
 
-  const walletRef = useRef<WalletAdapter>(new MockWalletAdapter());
+  const walletRef = useRef<WalletAdapter>(buildWalletAdapter(settings));
+  const detachWalletRef = useRef<(() => void) | null>(null);
   const [walletState, setWalletState] = useState<{ address: string | null }>({ address: walletRef.current.getAddress() });
 
   useEffect(() => {
-    return walletRef.current.onChange((s) => setWalletState({ address: s.address }));
+    detachWalletRef.current = walletRef.current.onChange((s) => setWalletState({ address: s.address }));
+    return () => {
+      detachWalletRef.current?.();
+      detachWalletRef.current = null;
+    };
   }, []);
+
+  // Swap the wallet adapter when the user changes wallet kind / Solana cluster.
+  useEffect(() => {
+    const desiredKind = settings.walletKind === "solana" ? "phantom-backpack-solana" : "mock";
+    const current = walletRef.current;
+    const isSolana = current.id === "phantom-backpack-solana";
+    const wantsSolana = desiredKind === "phantom-backpack-solana";
+    const clusterChanged =
+      isSolana &&
+      wantsSolana &&
+      (current as PhantomBackpackSolanaAdapter).cluster !== settings.solanaCluster;
+    if (current.id === desiredKind && !clusterChanged) return;
+    detachWalletRef.current?.();
+    detachWalletRef.current = null;
+    void current.disconnect().catch(() => { /* ignore */ });
+    walletRef.current = buildWalletAdapter(settings);
+    setWalletState({ address: walletRef.current.getAddress() });
+    detachWalletRef.current = walletRef.current.onChange((s) => setWalletState({ address: s.address }));
+  }, [settings.walletKind, settings.solanaCluster]);
 
   const setSettings = useCallback((next: AppSettings) => setSettingsState(next), []);
   const updateSettings = useCallback((patch: Partial<AppSettings>) => {

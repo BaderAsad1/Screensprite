@@ -6,11 +6,22 @@ export const chainIdSchema = z.enum([
   "base",
   "arbitrum",
   "optimism",
+  "solana",
 ]);
+
+export const walletKindSchema = z.enum(["evm", "solana"]);
+export const solanaClusterSchema = z.preprocess(
+  // Older settings may have persisted "testnet" before we removed it.
+  (v) => (v === "testnet" ? "mainnet" : v),
+  z.enum(["mainnet", "devnet"]),
+);
 
 export const settingsSchema = z.object({
   reownProjectId: z.string().default(""),
   alchemyApiKey: z.string().default(""),
+  heliusApiKey: z.string().default(""),
+  walletKind: walletKindSchema.default("evm"),
+  solanaCluster: solanaClusterSchema.default("mainnet"),
   enabledChains: z.array(chainIdSchema).default([
     "ethereum", "polygon", "base", "arbitrum", "optimism",
   ]),
@@ -31,6 +42,10 @@ export const settingsSchema = z.object({
 export const evmAddressSchema = z
   .string()
   .regex(/^0x[a-fA-F0-9]{40}$/, "Invalid EVM address");
+
+export const solanaAddressSchema = z
+  .string()
+  .regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/, "Invalid Solana address");
 
 export const collectionRuleSchema = z.object({
   match: z.object({
