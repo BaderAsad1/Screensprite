@@ -66,6 +66,10 @@ export class SpriteEngine {
   private boundPointerMove = (ev: PointerEvent) => this.onPointerMove(ev);
   private boundPointerDown = (ev: PointerEvent) => this.onPointerDown(ev);
   private boundResize = () => this.handleResize();
+  private boundSay = (ev: Event) => {
+    const ce = ev as CustomEvent<string>;
+    if (typeof ce.detail === "string") this.showSpeechBubble(ce.detail);
+  };
 
   constructor(private opts: EngineOptions) {
     this.controller = new CharacterController({
@@ -106,6 +110,7 @@ export class SpriteEngine {
     window.addEventListener("pointermove", this.boundPointerMove);
     window.addEventListener("pointerdown", this.boundPointerDown);
     window.addEventListener("resize", this.boundResize);
+    window.addEventListener("spritesidekick:say", this.boundSay as EventListener);
     if (typeof ResizeObserver !== "undefined") {
       this.resizeObserver = new ResizeObserver(() => this.handleResize());
       this.resizeObserver.observe(this.opts.hostElement);
@@ -117,6 +122,7 @@ export class SpriteEngine {
     window.removeEventListener("pointermove", this.boundPointerMove);
     window.removeEventListener("pointerdown", this.boundPointerDown);
     window.removeEventListener("resize", this.boundResize);
+    window.removeEventListener("spritesidekick:say", this.boundSay as EventListener);
     this.resizeObserver?.disconnect();
     this.app?.destroy(true, { children: true });
     this.app = null;

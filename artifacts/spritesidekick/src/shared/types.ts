@@ -62,6 +62,9 @@ export interface NFTMappedSpriteCharacter extends CharacterBase {
 
 export interface PlaceholderCharacter extends CharacterBase {
   sourceType: "placeholder";
+  // Optional NFT identity preserved when placeholder is used as a fallback
+  // for an unresolved NFT — keeps React keys / dedupe stable.
+  nft?: NFTRef;
 }
 
 export type CharacterSource =

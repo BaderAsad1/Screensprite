@@ -1,4 +1,4 @@
-import type { CharacterSource, NFTItem, NormalizedNFTMetadata, SpriteMappingsFile, AiSpriteGenerationResult } from "../shared/types";
+import type { CharacterSource, NFTItem, NormalizedNFTMetadata, SpriteMappingsFile, AiSpriteGenerationResult, NFTRef } from "../shared/types";
 import { resolveNFTSprite, resolveNFTSpriteAsync, type SpriteResolution } from "../nft/nftSpriteResolver";
 import { listSpritePacks } from "./spritePacks";
 
@@ -140,17 +140,34 @@ function resolutionToCharacter(
           spritePackId: pack.id,
         };
       }
-      // Fallthrough to placeholder if override target not found
-      return placeholderCharacter(displayName);
+      // Fallthrough to placeholder if override target not found — keep the
+      // NFT-derived id so unresolved NFTs don't collide on a single placeholder key.
+      return placeholderForNft(displayName, id, opts.nft);
     }
     default:
-      return placeholderCharacter(displayName);
+      return placeholderForNft(displayName, id, opts.nft);
   }
 }
 
-export function placeholderCharacter(displayName = "Sidekick"): CharacterSource {
+function placeholderForNft(displayName: string, id: string, nft: NFTRef): CharacterSource {
   return {
-    id: "placeholder:default",
+    id,
+    sourceType: "placeholder",
+    displayName,
+    animationMode: "placeholder",
+    scale: 1,
+    animationSpeed: 1,
+    walkSpeed: 60,
+    nft: { chain: nft.chain, contractAddress: nft.contractAddress, tokenId: nft.tokenId },
+  };
+}
+
+export function placeholderCharacter(displayName = "Sidekick"): CharacterSource {
+  // Derive a stable id from the display name so two placeholders with
+  // different names don't collide on the same React key.
+  const slug = displayName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "") || "default";
+  return {
+    id: `placeholder:${slug}`,
     sourceType: "placeholder",
     displayName,
     animationMode: "placeholder",

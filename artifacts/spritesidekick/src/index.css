@@ -303,4 +303,16 @@
     background-size: 200% 100%;
     animation: shimmer 3s linear infinite;
   }
+  @keyframes marquee-x {
+    0%   { transform: translate3d(0, 0, 0); }
+    100% { transform: translate3d(-50%, 0, 0); }
+  }
+  .shimmer-track {
+    animation: marquee-x 40s linear infinite;
+    will-change: transform;
+  }
+  .shimmer-track:hover { animation-play-state: paused; }
+  @media (prefers-reduced-motion: reduce) {
+    .shimmer-track, .float-y, .pulse-soft, .shimmer { animation: none !important; }
+  }
 }

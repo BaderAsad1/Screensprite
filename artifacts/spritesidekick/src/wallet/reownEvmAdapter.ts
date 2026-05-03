@@ -11,13 +11,19 @@ const EVM_CHAIN_ID_TO_NAME: Record<number, ChainId> = {
   10: "optimism",
 };
 
+// We intentionally treat the wagmi/appkit configs as opaque tokens passed back
+// into the same library that produced them. Pinning concrete generic types
+// would couple us to an exact wagmi minor version and break on bumps.
+type WagmiConfigHandle = Parameters<typeof import("@wagmi/core").watchAccount>[0];
+type AppKitNetwork = Parameters<typeof import("@reown/appkit").createAppKit>[0]["networks"][number];
+
 interface ReownRuntime {
   modal: {
     open: () => Promise<void>;
     close: () => void;
     subscribeState: (cb: (s: { open: boolean }) => void) => () => void;
   };
-  config: unknown;
+  config: WagmiConfigHandle;
   wagmiCore: typeof import("@wagmi/core");
 }
 
@@ -79,19 +85,18 @@ export class ReownEvmAdapter implements WalletAdapter {
 
       const { createAppKit } = appkitMod;
       const { WagmiAdapter } = adapterMod;
-      const { mainnet, polygon, base, arbitrum, optimism } = networksMod as unknown as {
-        mainnet: unknown;
-        polygon: unknown;
-        base: unknown;
-        arbitrum: unknown;
-        optimism: unknown;
-      };
-      const networks = [mainnet, polygon, base, arbitrum, optimism] as [unknown, ...unknown[]];
+      const { mainnet, polygon, base, arbitrum, optimism } = networksMod;
+      const networks: [AppKitNetwork, ...AppKitNetwork[]] = [
+        mainnet as AppKitNetwork,
+        polygon as AppKitNetwork,
+        base as AppKitNetwork,
+        arbitrum as AppKitNetwork,
+        optimism as AppKitNetwork,
+      ];
 
       const wagmiAdapter = new WagmiAdapter({
         projectId: this.projectId,
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        networks: networks as any,
+        networks,
       });
 
       const metadata = {
@@ -104,8 +109,7 @@ export class ReownEvmAdapter implements WalletAdapter {
 
       const modal = createAppKit({
         adapters: [wagmiAdapter],
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        networks: networks as any,
+        networks,
         projectId: this.projectId,
         metadata,
         features: {
@@ -119,10 +123,11 @@ export class ReownEvmAdapter implements WalletAdapter {
         enableWalletConnect: true,
       });
 
+      const config = wagmiAdapter.wagmiConfig as WagmiConfigHandle;
+
       // Single source of truth for connection state — keep it in sync with
-      // wagmi's account regardless of who initiated the change (modal, restore,
-      // or user-driven disconnect from inside the dapp's wallet).
-      this.unwatchAccount = wagmiCore.watchAccount(wagmiAdapter.wagmiConfig, {
+      // wagmi's account regardless of who initiated the change.
+      this.unwatchAccount = wagmiCore.watchAccount(config, {
         onChange: (account) => {
           if (account.status === "connected" && account.address) {
             const evmChainId = typeof account.chainId === "number" ? account.chainId : 1;
@@ -142,9 +147,8 @@ export class ReownEvmAdapter implements WalletAdapter {
       });
 
       return {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        modal: modal as any,
-        config: wagmiAdapter.wagmiConfig,
+        modal: modal as ReownRuntime["modal"],
+        config,
         wagmiCore,
       };
     })();
@@ -173,30 +177,25 @@ export class ReownEvmAdapter implements WalletAdapter {
         finish(() => reject(new Error("Wallet connection timed out.")));
       }, 5 * 60 * 1000);
 
-      const unsubAccount = runtime.wagmiCore.watchAccount(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        runtime.config as any,
-        {
-          onChange: (account) => {
-            if (account.status === "connected" && account.address) {
-              const evmChainId =
-                typeof account.chainId === "number" ? account.chainId : 1;
-              const chain: ChainId =
-                EVM_CHAIN_ID_TO_NAME[evmChainId] ?? "ethereum";
-              try {
-                modal.close();
-              } catch {
-                /* ignore */
-              }
-              finish(() => resolve({ address: account.address!, chain }));
+      const unsubAccount = runtime.wagmiCore.watchAccount(runtime.config, {
+        onChange: (account) => {
+          if (account.status === "connected" && account.address) {
+            const evmChainId =
+              typeof account.chainId === "number" ? account.chainId : 1;
+            const chain: ChainId =
+              EVM_CHAIN_ID_TO_NAME[evmChainId] ?? "ethereum";
+            try {
+              modal.close();
+            } catch {
+              /* ignore */
             }
-          },
+            finish(() => resolve({ address: account.address!, chain }));
+          }
         },
-      );
+      });
 
       const unsubModal = modal.subscribeState((state) => {
         if (!state.open) {
-          // Modal closed — if no address was captured shortly after, treat as cancel.
           setTimeout(() => {
             if (!this.address) {
               finish(() => reject(new Error("Wallet connection was cancelled.")));
@@ -217,8 +216,7 @@ export class ReownEvmAdapter implements WalletAdapter {
     if (this.runtimePromise) {
       try {
         const runtime = await this.runtimePromise;
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        await runtime.wagmiCore.disconnect(runtime.config as any);
+        await runtime.wagmiCore.disconnect(runtime.config);
       } catch {
         /* ignore — fall through and clear local state anyway */
       }

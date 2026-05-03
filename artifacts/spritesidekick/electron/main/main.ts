@@ -13,6 +13,7 @@ const IPC = {
   SAVE_SETTINGS: "settings:save",
   GET_CHARACTERS: "characters:get",
   ADD_CHARACTER: "characters:add",
+  SAVE_CHARACTERS: "characters:save",
   REMOVE_CHARACTER: "characters:remove",
   SET_ACTIVE_CHARACTER: "characters:setActive",
   GET_NFT_CACHE: "nft:cache:get",
@@ -60,6 +61,7 @@ function setupIpc(): void {
   ipcMain.handle(IPC.SAVE_SETTINGS, (_e, value: unknown) => store.saveSettings(value));
   ipcMain.handle(IPC.GET_CHARACTERS, () => store.getCharacters());
   ipcMain.handle(IPC.ADD_CHARACTER, (_e, value: unknown) => store.addCharacter(value));
+  ipcMain.handle(IPC.SAVE_CHARACTERS, (_e, value: unknown) => store.saveCharacters(value));
   ipcMain.handle(IPC.REMOVE_CHARACTER, (_e, id: unknown) => {
     if (typeof id !== "string") throw new Error("invalid id");
     return store.removeCharacter(id);

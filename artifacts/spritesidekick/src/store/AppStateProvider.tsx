@@ -10,11 +10,7 @@ import {
 import { AlchemyEvmNFTProvider } from "../nft/alchemyNftProvider";
 import { MOCK_NFTS } from "../demo/mockNfts";
 import { placeholderCharacter } from "../sprites/CharacterResolver";
-
-const SETTINGS_KEY = "spritesidekick:settings";
-const CHARACTERS_KEY = "spritesidekick:characters";
-const MAPPINGS_KEY = "spritesidekick:mappings";
-const NFT_CACHE_KEY = "spritesidekick:nft-cache";
+import { isElectronBridge, persistence } from "./persistence";
 
 interface AppStateValue {
   settings: AppSettings;
@@ -35,6 +31,8 @@ interface AppStateValue {
   /** True while the Alchemy auto-refresh is in flight after a wallet connect. */
   nftsRefreshing: boolean;
   nftsRefreshError: string | null;
+  /** True until persisted state has been hydrated from the IPC store / localStorage. */
+  hydrated: boolean;
 }
 
 const Ctx = createContext<AppStateValue | null>(null);
@@ -66,71 +64,76 @@ function buildWalletAdapter(sel: WalletSelection): WalletAdapter {
   return new MockWalletAdapter();
 }
 
-function safeParse<T>(raw: string | null, fallback: T, parser?: (v: unknown) => T): T {
-  if (!raw) return fallback;
-  try {
-    const v = JSON.parse(raw);
-    return parser ? parser(v) : (v as T);
-  } catch {
-    return fallback;
+function defaultCharacters(): CharacterSource[] {
+  const a = placeholderCharacter("Sidekick");
+  a.id = "placeholder:sidekick";
+  const b = placeholderCharacter("Pixel Pal");
+  b.id = "placeholder:pixel-pal";
+  return [a, b];
+}
+
+function safeSettings(value: unknown): AppSettings {
+  try { return settingsSchema.parse(value); } catch { return DEFAULT_SETTINGS; }
+}
+function safeMappings(value: unknown): SpriteMappingsFile {
+  try { return spriteMappingsSchema.parse(value); } catch { return { collectionRules: [], manualOverrides: [] }; }
+}
+function safeNfts(value: unknown): NFTItem[] {
+  if (Array.isArray(value)) return value as NFTItem[];
+  if (value && typeof value === "object" && Array.isArray((value as { items?: unknown }).items)) {
+    return (value as { items: NFTItem[] }).items;
   }
+  return MOCK_NFTS;
+}
+function safeCharacters(value: unknown): CharacterSource[] {
+  if (Array.isArray(value) && value.length > 0) return value as CharacterSource[];
+  return defaultCharacters();
 }
 
 export function AppStateProvider({ children }: { children: ReactNode }) {
-  const isElectron = useMemo(
-    () => typeof window !== "undefined" && Boolean((window as unknown as { spritesidekick?: unknown }).spritesidekick),
-    [],
-  );
+  const isElectron = useMemo(() => isElectronBridge(), []);
 
   const envProjectId =
     typeof import.meta !== "undefined" && import.meta.env
       ? (import.meta.env.VITE_REOWN_PROJECT_ID as string | undefined) ?? ""
       : "";
 
-  const [settings, setSettingsState] = useState<AppSettings>(() =>
-    safeParse(typeof localStorage !== "undefined" ? localStorage.getItem(SETTINGS_KEY) : null, DEFAULT_SETTINGS, (v) => settingsSchema.parse(v)),
-  );
+  // Start with safe defaults; hydrate asynchronously from persistence layer.
+  const [settings, setSettingsState] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [characters, setCharactersState] = useState<CharacterSource[]>(defaultCharacters);
+  const [nfts, setNftsState] = useState<NFTItem[]>(MOCK_NFTS);
+  const [mappings, setMappingsState] = useState<SpriteMappingsFile>({ collectionRules: [], manualOverrides: [] });
+  const [hydrated, setHydrated] = useState(false);
 
-  const [characters, setCharactersState] = useState<CharacterSource[]>(() => {
-    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(CHARACTERS_KEY) : null;
-    const parsed = safeParse<CharacterSource[]>(raw, []);
-    if (parsed.length > 0) return parsed;
-    const a = placeholderCharacter("Sidekick");
-    a.id = "placeholder:sidekick";
-    const b = placeholderCharacter("Pixel Pal");
-    b.id = "placeholder:pixel-pal";
-    return [a, b];
-  });
-
-  const [nfts, setNftsState] = useState<NFTItem[]>(() => {
-    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(NFT_CACHE_KEY) : null;
-    const parsed = safeParse<{ items: NFTItem[] } | NFTItem[]>(raw, MOCK_NFTS);
-    if (Array.isArray(parsed)) return parsed.length ? parsed : MOCK_NFTS;
-    return parsed.items?.length ? parsed.items : MOCK_NFTS;
-  });
-
-  const [mappings, setMappingsState] = useState<SpriteMappingsFile>(() => {
-    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(MAPPINGS_KEY) : null;
-    return safeParse(raw, { collectionRules: [], manualOverrides: [] }, (v) => spriteMappingsSchema.parse(v));
-  });
-
+  // Hydrate once on mount. Both the IPC bridge and localStorage paths return
+  // promises so this is one consistent code path.
   useEffect(() => {
-    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* ignore */ }
-  }, [settings]);
-  useEffect(() => {
-    try { localStorage.setItem(CHARACTERS_KEY, JSON.stringify(characters)); } catch { /* ignore */ }
-  }, [characters]);
-  useEffect(() => {
-    try { localStorage.setItem(NFT_CACHE_KEY, JSON.stringify({ items: nfts })); } catch { /* ignore */ }
-  }, [nfts]);
-  useEffect(() => {
-    try { localStorage.setItem(MAPPINGS_KEY, JSON.stringify(mappings)); } catch { /* ignore */ }
-  }, [mappings]);
+    let cancelled = false;
+    void (async () => {
+      const [s, c, n, m] = await Promise.all([
+        persistence.readSettings<unknown>(DEFAULT_SETTINGS),
+        persistence.readCharacters<unknown>([]),
+        persistence.readNfts<unknown>(MOCK_NFTS),
+        persistence.readMappings<unknown>({ collectionRules: [], manualOverrides: [] }),
+      ]);
+      if (cancelled) return;
+      setSettingsState(safeSettings(s));
+      setCharactersState(safeCharacters(c));
+      setNftsState(safeNfts(n));
+      setMappingsState(safeMappings(m));
+      setHydrated(true);
+    })();
+    return () => { cancelled = true; };
+  }, []);
 
-  // Single point of truth for which wallet adapter to instantiate. Solana
-  // takes precedence (user picked a wallet kind); otherwise pick a real Reown
-  // adapter for the desktop Settings window when a project ID is configured,
-  // otherwise fall back to the mock adapter.
+  // Persist on change — but only after initial hydration so we don't overwrite
+  // the persisted value with the in-memory defaults during the first render.
+  useEffect(() => { if (hydrated) void persistence.writeSettings(settings); }, [hydrated, settings]);
+  useEffect(() => { if (hydrated) void persistence.writeCharacters(characters); }, [hydrated, characters]);
+  useEffect(() => { if (hydrated) void persistence.writeNfts({ items: nfts }); }, [hydrated, nfts]);
+  useEffect(() => { if (hydrated) void persistence.writeMappings(mappings); }, [hydrated, mappings]);
+
+  // Single point of truth for which wallet adapter to instantiate.
   const initialSelection = useMemo<WalletSelection>(
     () => selectWallet({ settings, isElectron, envProjectId }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -144,7 +147,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     address: walletRef.current.getAddress(),
   });
 
-  // Wire the initial adapter's change listener.
   useEffect(() => {
     detachWalletRef.current = walletRef.current.onChange((s) =>
       setWalletState({ address: s.address }),
@@ -156,8 +158,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Re-create adapter when the relevant settings change (wallet kind change,
-  // Solana cluster change, project ID paste, or Electron mode change).
   useEffect(() => {
     const desired = selectWallet({ settings, isElectron, envProjectId });
     const prev = walletSelectionRef.current;
@@ -192,9 +192,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setSettingsState((prev) => ({ ...prev, ...patch }));
   }, []);
 
-  // Auto-refresh NFTs from Alchemy when a real EVM wallet connects in the
-  // desktop app. The browser preview keeps showing mock NFTs (handled in
-  // NftsTab). Solana auto-refresh is handled inside NftsTab via Helius.
   const [nftsRefreshing, setNftsRefreshing] = useState(false);
   const [nftsRefreshError, setNftsRefreshError] = useState<string | null>(null);
   const lastFetchedAddressRef = useRef<string | null>(null);
@@ -205,11 +202,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       lastFetchedAddressRef.current = null;
       return;
     }
-    if (!isElectron) return; // browser preview keeps mock NFTs
-    if (settings.walletKind !== "evm") return; // Solana handled separately
-    if (!settings.alchemyApiKey) return; // can't query without a key
+    if (!isElectron) return;
+    if (settings.walletKind !== "evm") return;
+    if (!settings.alchemyApiKey) return;
     const validated = evmAddressSchema.safeParse(address);
-    if (!validated.success) return; // mock vanity address — skip Alchemy
+    if (!validated.success) return;
     if (lastFetchedAddressRef.current === address) return;
     lastFetchedAddressRef.current = address;
 
@@ -229,7 +226,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       .catch((e: unknown) => {
         if (cancelled) return;
         setNftsRefreshError(e instanceof Error ? e.message : "Failed to fetch NFTs");
-        // Allow retry from NftsTab "Refresh" by clearing the dedupe marker.
         lastFetchedAddressRef.current = null;
       })
       .finally(() => {
@@ -269,6 +265,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     walletIsReal: walletAdapter.id === "reown-evm",
     nftsRefreshing,
     nftsRefreshError,
+    hydrated,
   };
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

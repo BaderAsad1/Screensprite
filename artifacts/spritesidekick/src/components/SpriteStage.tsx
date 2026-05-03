@@ -4,12 +4,19 @@ import { useAppState } from "../store/AppStateProvider";
 
 interface Props {
   className?: string;
+  onSpriteHover?: (over: boolean) => void;
+  onSpriteClick?: () => void;
 }
 
-export function SpriteStage({ className }: Props) {
+export function SpriteStage({ className, onSpriteHover, onSpriteClick }: Props) {
   const { settings, activeCharacter } = useAppState();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<SpriteEngine | null>(null);
+  // Refs let us swap callbacks without re-mounting the entire engine.
+  const hoverCbRef = useRef(onSpriteHover);
+  const clickCbRef = useRef(onSpriteClick);
+  useEffect(() => { hoverCbRef.current = onSpriteHover; }, [onSpriteHover]);
+  useEffect(() => { clickCbRef.current = onSpriteClick; }, [onSpriteClick]);
 
   useEffect(() => {
     if (!hostRef.current) return;
@@ -22,6 +29,8 @@ export function SpriteStage({ className }: Props) {
       speechFrequency: settings.speechFrequency,
       paused: settings.paused,
       hidden: settings.hidden,
+      onSpriteHover: (over) => hoverCbRef.current?.(over),
+      onSpriteClick: () => clickCbRef.current?.(),
     });
     engineRef.current = engine;
     void engine.init();

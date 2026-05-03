@@ -103,6 +103,18 @@ export class Store {
     this.writeJsonAtomic("characters.json", list);
     return list;
   }
+  /** Bulk replace the characters list (used by the renderer's persistence layer). */
+  saveCharacters(value: unknown): Character[] {
+    if (!Array.isArray(value)) throw new Error("invalid characters payload");
+    for (const c of value) {
+      if (!c || typeof c !== "object" || typeof (c as Character).id !== "string") {
+        throw new Error("invalid character in list");
+      }
+    }
+    const list = value as Character[];
+    this.writeJsonAtomic("characters.json", list);
+    return list;
+  }
   removeCharacter(id: string): Character[] {
     const list = this.getCharacters().filter((c) => c.id !== id);
     this.writeJsonAtomic("characters.json", list);

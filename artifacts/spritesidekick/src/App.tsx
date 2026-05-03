@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AppStateProvider } from "./store/AppStateProvider";
 import { SpriteStage } from "./components/SpriteStage";
+import { OverlayApp } from "./components/OverlayApp";
 import { CharactersTab } from "./components/SettingsTabs/CharactersTab";
 import { NftsTab } from "./components/SettingsTabs/NftsTab";
 import { AppearanceTab } from "./components/SettingsTabs/AppearanceTab";
@@ -25,9 +26,7 @@ export default function App() {
   if (mode === "overlay") {
     return (
       <AppStateProvider>
-        <div className="fixed inset-0 bg-transparent">
-          <SpriteStage className="absolute inset-0 h-full w-full" />
-        </div>
+        <OverlayApp />
       </AppStateProvider>
     );
   }
@@ -117,10 +116,12 @@ function Landing() {
       <BackgroundFx />
       <Nav />
       <Hero />
+      <Showcase />
       <FeatureGrid />
       <Pipeline />
       <DemoSection />
       <SecuritySection />
+      <Faq />
       <CtaSection />
       <Footer />
     </div>
@@ -166,10 +167,12 @@ function Nav() {
           </div>
         </a>
         <nav className="hidden items-center gap-8 text-sm text-muted-foreground md:flex">
+          <a href="#showcase" className="hover:text-foreground transition-colors">Showcase</a>
           <a href="#features" className="hover:text-foreground transition-colors">Features</a>
           <a href="#pipeline" className="hover:text-foreground transition-colors">How it works</a>
           <a href="#demo" className="hover:text-foreground transition-colors">Live demo</a>
           <a href="#security" className="hover:text-foreground transition-colors">Security</a>
+          <a href="#faq" className="hover:text-foreground transition-colors">FAQ</a>
         </nav>
         <div className="flex items-center gap-2">
           <Button variant="ghost" size="sm" className="hidden sm:inline-flex" asChild>
@@ -298,6 +301,77 @@ function DesktopMockup() {
           ))}
         </div>
       </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+
+function Showcase() {
+  const collections = [
+    { name: "Pudgy Penguins", chain: "Ethereum", strategy: "Trait mapping", grad: "from-sky-400 to-cyan-500", glyph: "🐧" },
+    { name: "Azuki", chain: "Ethereum", strategy: "Static image", grad: "from-rose-400 to-orange-500", glyph: "🌸" },
+    { name: "DeGods", chain: "Solana", strategy: "AI sprite gen", grad: "from-violet-500 to-fuchsia-500", glyph: "👑" },
+    { name: "MadLads", chain: "Solana", strategy: "Static image", grad: "from-amber-400 to-red-500", glyph: "🤘" },
+    { name: "Doodles", chain: "Ethereum", strategy: "Static image", grad: "from-pink-400 to-fuchsia-500", glyph: "🎨" },
+    { name: "Mfers", chain: "Ethereum", strategy: "Trait mapping", grad: "from-zinc-300 to-zinc-500", glyph: "🚬" },
+    { name: "y00ts", chain: "Polygon", strategy: "Static image", grad: "from-yellow-400 to-amber-500", glyph: "✨" },
+    { name: "BAYC", chain: "Ethereum", strategy: "Static image", grad: "from-emerald-400 to-teal-500", glyph: "🦍" },
+  ];
+  return (
+    <section id="showcase" className="relative mx-auto max-w-7xl px-6 py-20">
+      <SectionHeader
+        eyebrow="Universal compatibility"
+        title="Works with the collections you already love"
+        subtitle="From sprite-native projects to PFPs that have never animated a day in their life — the resolver handles all of them."
+      />
+      <div className="mt-12 overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-br from-slate-900/60 to-slate-950/80 p-2">
+        <div className="overflow-hidden">
+          <ShowcaseTrack collections={collections} />
+        </div>
+      </div>
+      <div className="mt-4 text-center text-xs text-muted-foreground">
+        Names, glyphs &amp; gradients are illustrative — the desktop app pulls live metadata from your wallet.
+      </div>
+    </section>
+  );
+}
+
+function ShowcaseTrack({ collections }: { collections: { name: string; chain: string; strategy: string; grad: string; glyph: string }[] }) {
+  const [paused, setPaused] = useState(false);
+  return (
+    <div className="relative">
+      <div className="flex gap-3 shimmer-track" style={{ width: "max-content", animationPlayState: paused ? "paused" : "running" }}>
+        {collections.map((c) => (
+          <ShowcaseCard key={`a-${c.name}`} c={c} />
+        ))}
+        {collections.map((c) => (
+          <ShowcaseCard key={`b-${c.name}`} c={c} ariaHidden />
+        ))}
+      </div>
+      <button
+        type="button"
+        onClick={() => setPaused((p) => !p)}
+        className="absolute right-3 top-3 rounded-md border border-white/15 bg-black/40 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-white/80 backdrop-blur hover:bg-black/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
+        aria-label={paused ? "Resume showcase carousel" : "Pause showcase carousel"}
+      >
+        {paused ? "▶ Play" : "❚❚ Pause"}
+      </button>
+    </div>
+  );
+}
+
+function ShowcaseCard({ c, ariaHidden }: { c: { name: string; chain: string; strategy: string; grad: string; glyph: string }; ariaHidden?: boolean }) {
+  return (
+    <div aria-hidden={ariaHidden} className="w-56 shrink-0 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+      <div className={`mb-3 flex h-28 items-center justify-center rounded-xl bg-gradient-to-br ${c.grad} text-5xl shadow-lg`}>
+        <span aria-hidden>{c.glyph}</span>
+      </div>
+      <div className="flex items-center justify-between">
+        <div className="text-sm font-semibold tracking-tight">{c.name}</div>
+        <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] font-medium text-white/70">{c.chain}</span>
+      </div>
+      <div className="mt-1 text-[11px] text-muted-foreground">→ {c.strategy}</div>
     </div>
   );
 }
@@ -486,6 +560,60 @@ function SecuritySection() {
               <div className="text-sm text-muted-foreground">{it.d}</div>
             </div>
           </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+
+function Faq() {
+  const items = [
+    {
+      q: "Do I have to give SpriteSidekick my seed phrase?",
+      a: "Never. SpriteSidekick is read-only by design. WalletConnect/Phantom/Backpack only share your public address — there is no signing API in the desktop build.",
+    },
+    {
+      q: "Will it slow down my computer?",
+      a: "The overlay is a single transparent always-on-top window with one PixiJS canvas. CPU usage idles in the low single digits and you can pause walking from the tray at any time.",
+    },
+    {
+      q: "Does my NFT need to be a sprite already?",
+      a: "No. The 6-step resolver handles sprite sheets, GIFs, static PFPs, trait-based sprite packs, manual overrides, and AI-generated sprite sheets — in that order.",
+    },
+    {
+      q: "Which chains and wallets are supported?",
+      a: "EVM (Ethereum, Polygon, Base, Arbitrum, Optimism) via Reown WalletConnect + Alchemy NFT API, plus Solana via Phantom/Backpack + Helius DAS.",
+    },
+    {
+      q: "Where do AI-generated sprites get stored?",
+      a: "Locally, under your OS userData directory, with strict size + image-MIME guards on the cache. Nothing is uploaded back to a server you don't control.",
+    },
+    {
+      q: "Is the source code open?",
+      a: "Yes — the entire codebase, electron-builder config, and CI workflows are in the public monorepo. Builds for macOS and Windows are produced by GitHub Actions runners.",
+    },
+  ];
+  return (
+    <section id="faq" className="relative mx-auto max-w-7xl px-6 py-20">
+      <SectionHeader
+        eyebrow="Questions"
+        title="Things you're probably wondering"
+        subtitle="Short, honest answers."
+      />
+      <div className="mx-auto mt-12 grid max-w-4xl gap-3">
+        {items.map((it) => (
+          <details
+            key={it.q}
+            className="group rounded-2xl border border-white/10 bg-white/[0.03] p-5 open:bg-white/[0.05] open:border-white/20 transition-colors"
+          >
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-left text-sm font-semibold tracking-tight">
+              <span>{it.q}</span>
+              <span className="ml-3 inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-white/10 text-xs transition-transform group-open:rotate-45" aria-hidden>+</span>
+            </summary>
+            <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{it.a}</p>
+          </details>
         ))}
       </div>
     </section>
