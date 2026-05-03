@@ -40,6 +40,13 @@ const DEFAULT_SETTINGS: Settings = {
 interface Character { id: string; [k: string]: unknown }
 interface NftCache { ownerAddress?: string; fetchedAt?: number; items: unknown[] }
 interface SpriteMappings { collectionRules: unknown[]; manualOverrides: unknown[] }
+interface WalletCache {
+  kind?: "evm" | "solana" | null;
+  address?: string | null;
+  chainId?: number | null;
+  ensName?: string | null;
+  connectedAt?: number;
+}
 
 /**
  * Persist app data to JSON files under userData. Each file is loaded with a
@@ -147,6 +154,30 @@ export class Store {
     this.writeJsonAtomic("sprite-mappings.json", v);
     return v;
   }
+  // ---------- wallet cache (last connected wallet metadata, no keys/secrets)
+  getWalletCache(): WalletCache {
+    return this.readJson<WalletCache>("wallet-cache.json", {});
+  }
+  saveWalletCache(value: unknown): WalletCache {
+    if (value === null || value === undefined) {
+      // Allow callers to clear the cache by passing null/undefined.
+      this.writeJsonAtomic("wallet-cache.json", {});
+      return {};
+    }
+    if (typeof value !== "object") throw new Error("invalid wallet cache");
+    const v = value as WalletCache;
+    // Strict whitelist — never persist anything that looks like a key/secret.
+    const safe: WalletCache = {
+      kind: v.kind === "evm" || v.kind === "solana" ? v.kind : null,
+      address: typeof v.address === "string" && v.address.length < 256 ? v.address : null,
+      chainId: typeof v.chainId === "number" && Number.isFinite(v.chainId) ? v.chainId : null,
+      ensName: typeof v.ensName === "string" && v.ensName.length < 256 ? v.ensName : null,
+      connectedAt: typeof v.connectedAt === "number" ? v.connectedAt : Date.now(),
+    };
+    this.writeJsonAtomic("wallet-cache.json", safe);
+    return safe;
+  }
+
   attachSpriteToNft(value: unknown): SpriteMappings {
     if (!value || typeof value !== "object") throw new Error("invalid attach payload");
     const v = value as { chain: string; contract: string; tokenId: string; spritePackId?: string; localCharacterId?: string };

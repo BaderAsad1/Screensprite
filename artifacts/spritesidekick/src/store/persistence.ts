@@ -53,6 +53,11 @@ const MAPPINGS: ChannelSpec = {
   getChannel: "sprite:mappings:get",
   saveChannel: "sprite:mappings:save",
 };
+const WALLET: ChannelSpec = {
+  lsKey: "spritesidekick:wallet-cache",
+  getChannel: "wallet:cache:get",
+  saveChannel: "wallet:cache:save",
+};
 
 async function readChannel<T>(spec: ChannelSpec, fallback: T): Promise<T> {
   const bridge = getBridge();
@@ -90,6 +95,8 @@ export const persistence = {
   writeNfts: (v: unknown) => writeChannel(NFTS, v),
   readMappings: <T>(fb: T) => readChannel<T>(MAPPINGS, fb),
   writeMappings: (v: unknown) => writeChannel(MAPPINGS, v),
+  readWalletCache: <T>(fb: T) => readChannel<T>(WALLET, fb),
+  writeWalletCache: (v: unknown) => writeChannel(WALLET, v),
 };
 
 export type OverlayAction = "show" | "hide" | "pause" | "resume";

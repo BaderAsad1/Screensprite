@@ -49,11 +49,24 @@ export default function App() {
 /* ------------------------------------------------------------------ */
 
 function SettingsApp() {
-  const [active, setActive] = useState<string>("characters");
+  // Six-tab IA per product spec: Companion, Wallet, NFT Picker,
+  // Local Sprites, Sprite Mappings, Advanced.
+  const [active, setActive] = useState<string>("companion");
   useEffect(() => {
     const api = (window as unknown as { spritesidekick?: { on?: (ch: string, cb: (payload: unknown) => void) => () => void } }).spritesidekick;
     const off = api?.on?.("settings:focus-tab", (tab) => {
-      if (typeof tab === "string") setActive(tab);
+      if (typeof tab !== "string") return;
+      // Map legacy/short tab keys (used by tray "Pick NFT character") onto the
+      // new six-tab IA so external openers don't break.
+      const alias: Record<string, string> = {
+        nfts: "nft-picker",
+        characters: "companion",
+        appearance: "companion",
+        mappings: "sprite-mappings",
+        system: "advanced",
+        about: "advanced",
+      };
+      setActive(alias[tab] ?? tab);
     });
     return () => { off?.(); };
   }, []);
@@ -77,13 +90,12 @@ function SettingsApp() {
           <Tabs value={active} onValueChange={setActive} className="w-full">
             <TabsList className="flex h-auto w-full flex-wrap gap-1 bg-white/[0.03] p-1">
               {[
-                ["characters", "Characters"],
-                ["nfts", "NFTs"],
-                ["appearance", "Appearance"],
+                ["companion", "Companion"],
                 ["wallet", "Wallet"],
-                ["mappings", "Mappings"],
-                ["system", "System"],
-                ["about", "About"],
+                ["nft-picker", "NFT Picker"],
+                ["local-sprites", "Local Sprites"],
+                ["sprite-mappings", "Sprite Mappings"],
+                ["advanced", "Advanced"],
               ].map(([v, l]) => (
                 <TabsTrigger key={v} value={v} className="flex-1 text-xs data-[state=active]:bg-gradient-to-r data-[state=active]:from-violet-500/30 data-[state=active]:to-fuchsia-500/20 data-[state=active]:text-foreground">
                   {l}
@@ -91,13 +103,18 @@ function SettingsApp() {
               ))}
             </TabsList>
             <div className="p-4">
-              <TabsContent value="characters"><CharactersTab /></TabsContent>
-              <TabsContent value="nfts"><NftsTab /></TabsContent>
-              <TabsContent value="appearance"><AppearanceTab /></TabsContent>
+              <TabsContent value="companion" className="space-y-6">
+                <CharactersTab />
+                <AppearanceTab />
+              </TabsContent>
               <TabsContent value="wallet"><WalletTab /></TabsContent>
-              <TabsContent value="mappings"><MappingsTab /></TabsContent>
-              <TabsContent value="system"><SystemTab /></TabsContent>
-              <TabsContent value="about"><AboutTab /></TabsContent>
+              <TabsContent value="nft-picker"><NftsTab /></TabsContent>
+              <TabsContent value="local-sprites"><CharactersTab /></TabsContent>
+              <TabsContent value="sprite-mappings"><MappingsTab /></TabsContent>
+              <TabsContent value="advanced" className="space-y-6">
+                <SystemTab />
+                <AboutTab />
+              </TabsContent>
             </div>
           </Tabs>
         </div>

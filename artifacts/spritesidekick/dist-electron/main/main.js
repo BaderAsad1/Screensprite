@@ -40,7 +40,9 @@ const IPC = {
 };
 const isDev = !electron_1.app.isPackaged && Boolean(process.env.VITE_DEV_SERVER_URL);
 const RENDERER_DEV_URL = process.env.VITE_DEV_SERVER_URL ?? "";
-const RENDERER_PROD_DIR = node_path_1.default.join(__dirname, "..", "..", "dist");
+// Vite renderer build outputs to dist/public/ (see vite.config.ts), so the
+// packaged app must load index.html from there — not from dist/ directly.
+const RENDERER_PROD_DIR = node_path_1.default.join(__dirname, "..", "..", "dist", "public");
 let overlayWindow = null;
 let settingsWindow = null;
 let tray = null;
