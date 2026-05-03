@@ -99,17 +99,38 @@ export const persistence = {
   writeWalletCache: (v: unknown) => writeChannel(WALLET, v),
 };
 
-export type OverlayAction = "show" | "hide" | "pause" | "resume";
+export type OverlayCommand =
+  | { action: "show" }
+  | { action: "hide" }
+  | { action: "pause" }
+  | { action: "resume" }
+  | { action: "set-active-character"; characterId: string }
+  | { action: "resize"; width: number; height: number };
 
-/** Subscribes to overlay tray commands; returns an unsubscribe. */
-export function onOverlayCommand(handler: (cmd: { action: OverlayAction }) => void): () => void {
+/** Subscribes to overlay tray/main-process commands; returns an unsubscribe. */
+export function onOverlayCommand(handler: (cmd: OverlayCommand) => void): () => void {
   const bridge = getBridge();
   if (!bridge?.on) return () => undefined;
   return bridge.on("overlay:command", (payload) => {
-    const p = payload as { action?: string } | null;
+    const p = payload as { action?: string; characterId?: unknown; width?: unknown; height?: unknown } | null;
     if (!p || typeof p.action !== "string") return;
-    if (p.action === "show" || p.action === "hide" || p.action === "pause" || p.action === "resume") {
-      handler({ action: p.action });
+    switch (p.action) {
+      case "show":
+      case "hide":
+      case "pause":
+      case "resume":
+        handler({ action: p.action });
+        return;
+      case "set-active-character":
+        if (typeof p.characterId === "string" && p.characterId.length > 0) {
+          handler({ action: "set-active-character", characterId: p.characterId });
+        }
+        return;
+      case "resize":
+        if (typeof p.width === "number" && typeof p.height === "number") {
+          handler({ action: "resize", width: p.width, height: p.height });
+        }
+        return;
     }
   });
 }

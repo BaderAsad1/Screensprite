@@ -30,6 +30,23 @@ export function OverlayApp() {
         case "hide":   updateSettings({ hidden: true, paused: true }); setMenuOpen(false); break;
         case "pause":  updateSettings({ paused: true }); break;
         case "resume": updateSettings({ paused: false, hidden: false }); break;
+        case "set-active-character":
+          // Tray "Change character" picked a new character. Update local
+          // app state so the sprite engine swaps without restart. The main
+          // process has already persisted activeCharacterId; this mirrors
+          // it into the renderer store.
+          updateSettings({ activeCharacterId: cmd.characterId });
+          setMenuOpen(false);
+          break;
+        case "resize":
+          // Display layout changed (display-added/removed/metrics-changed).
+          // The OS-level overlay window has been moved/sized to the new
+          // primary work area; let the engine know so it can recompute the
+          // walk bounds. SpriteStage listens for this synthetic event.
+          window.dispatchEvent(new CustomEvent("spritesidekick:overlay-resize", {
+            detail: { width: cmd.width, height: cmd.height },
+          }));
+          break;
       }
     });
     return () => { off(); };
