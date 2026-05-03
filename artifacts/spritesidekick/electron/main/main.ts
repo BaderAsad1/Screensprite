@@ -167,7 +167,9 @@ app.on("web-contents-created", (_e, contents) => {
     return { action: "deny" };
   });
   contents.on("will-navigate", (event, url) => {
-    if (!url.startsWith(RENDERER_DEV_URL) && !url.startsWith("file://")) {
+    const devAllowed = isDev && RENDERER_DEV_URL.length > 0 && url.startsWith(RENDERER_DEV_URL);
+    const prodAllowed = url.startsWith("file://");
+    if (!devAllowed && !prodAllowed) {
       event.preventDefault();
     }
   });
