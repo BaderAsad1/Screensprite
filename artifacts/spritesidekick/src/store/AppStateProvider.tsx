@@ -178,6 +178,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setWalletAdapter(next);
     setWalletState({ address: next.getAddress() });
     detachWalletRef.current = next.onChange((s) => setWalletState({ address: s.address }));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     settings.walletKind,
     settings.solanaCluster,
@@ -191,6 +192,19 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const updateSettings = useCallback((patch: Partial<AppSettings>) => {
     setSettingsState((prev) => ({ ...prev, ...patch }));
   }, []);
+
+  // Persist a small wallet-cache snapshot whenever the connected address
+  // changes. The strict whitelist in the main process drops anything other
+  // than {kind, address, chainId, ensName, connectedAt}, so private keys or
+  // signatures can never be persisted via this path.
+  useEffect(() => {
+    if (!hydrated) return;
+    void persistence.writeWalletCache({
+      kind: settings.walletKind === "solana" ? "solana" : "evm",
+      address: walletState.address,
+      connectedAt: Date.now(),
+    });
+  }, [hydrated, walletState.address, settings.walletKind]);
 
   const [nftsRefreshing, setNftsRefreshing] = useState(false);
   const [nftsRefreshError, setNftsRefreshError] = useState<string | null>(null);

@@ -70,6 +70,11 @@ export class SpriteEngine {
     const ce = ev as CustomEvent<string>;
     if (typeof ce.detail === "string") this.showSpeechBubble(ce.detail);
   };
+  // Triggered by OverlayApp when the Electron main process repositions the
+  // overlay window after a display change. PixiJS's `resizeTo` rebinds to
+  // the new host element size on the next tick, but we still need to
+  // recompute the walk bounds so the sprite uses the new floor.
+  private boundOverlayResize = () => this.handleResize();
 
   constructor(private opts: EngineOptions) {
     this.controller = new CharacterController({
@@ -111,6 +116,7 @@ export class SpriteEngine {
     window.addEventListener("pointerdown", this.boundPointerDown);
     window.addEventListener("resize", this.boundResize);
     window.addEventListener("spritesidekick:say", this.boundSay as EventListener);
+    window.addEventListener("spritesidekick:overlay-resize", this.boundOverlayResize);
     if (typeof ResizeObserver !== "undefined") {
       this.resizeObserver = new ResizeObserver(() => this.handleResize());
       this.resizeObserver.observe(this.opts.hostElement);
@@ -123,6 +129,7 @@ export class SpriteEngine {
     window.removeEventListener("pointerdown", this.boundPointerDown);
     window.removeEventListener("resize", this.boundResize);
     window.removeEventListener("spritesidekick:say", this.boundSay as EventListener);
+    window.removeEventListener("spritesidekick:overlay-resize", this.boundOverlayResize);
     this.resizeObserver?.disconnect();
     this.app?.destroy(true, { children: true });
     this.app = null;
