@@ -1,7 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { DEFAULT_SETTINGS, type AppSettings, type CharacterSource, type NFTItem, type SpriteMappingsFile } from "../shared/types";
-import { settingsSchema, spriteMappingsSchema } from "../shared/validators";
-import { MockWalletAdapter, PhantomBackpackSolanaAdapter, type WalletAdapter } from "../wallet/walletAdapter";
+import { settingsSchema, spriteMappingsSchema, evmAddressSchema } from "../shared/validators";
+import {
+  MockWalletAdapter,
+  PhantomBackpackSolanaAdapter,
+  ReownEvmAdapter,
+  type WalletAdapter,
+} from "../wallet/walletAdapter";
+import { AlchemyEvmNFTProvider } from "../nft/alchemyNftProvider";
 import { MOCK_NFTS } from "../demo/mockNfts";
 import { placeholderCharacter } from "../sprites/CharacterResolver";
 
@@ -24,13 +30,38 @@ interface AppStateValue {
   wallet: WalletAdapter;
   walletState: { address: string | null };
   isElectron: boolean;
+  /** True when the active wallet adapter actually opens a real WalletConnect (Reown EVM) modal. */
+  walletIsReal: boolean;
+  /** True while the Alchemy auto-refresh is in flight after a wallet connect. */
+  nftsRefreshing: boolean;
+  nftsRefreshError: string | null;
 }
 
 const Ctx = createContext<AppStateValue | null>(null);
 
-function buildWalletAdapter(settings: AppSettings): WalletAdapter {
-  if (settings.walletKind === "solana") {
-    return new PhantomBackpackSolanaAdapter({ cluster: settings.solanaCluster });
+interface WalletSelection {
+  kind: "solana" | "reown-evm" | "mock";
+  cluster?: AppSettings["solanaCluster"];
+  projectId?: string;
+}
+
+function selectWallet(opts: { settings: AppSettings; isElectron: boolean; envProjectId: string }): WalletSelection {
+  if (opts.settings.walletKind === "solana") {
+    return { kind: "solana", cluster: opts.settings.solanaCluster };
+  }
+  const projectId = opts.settings.reownProjectId || opts.envProjectId;
+  if (opts.isElectron && projectId) {
+    return { kind: "reown-evm", projectId };
+  }
+  return { kind: "mock" };
+}
+
+function buildWalletAdapter(sel: WalletSelection): WalletAdapter {
+  if (sel.kind === "solana") {
+    return new PhantomBackpackSolanaAdapter({ cluster: sel.cluster! });
+  }
+  if (sel.kind === "reown-evm") {
+    return new ReownEvmAdapter({ projectId: sel.projectId! });
   }
   return new MockWalletAdapter();
 }
@@ -50,6 +81,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     () => typeof window !== "undefined" && Boolean((window as unknown as { spritesidekick?: unknown }).spritesidekick),
     [],
   );
+
+  const envProjectId =
+    typeof import.meta !== "undefined" && import.meta.env
+      ? (import.meta.env.VITE_REOWN_PROJECT_ID as string | undefined) ?? ""
+      : "";
 
   const [settings, setSettingsState] = useState<AppSettings>(() =>
     safeParse(typeof localStorage !== "undefined" ? localStorage.getItem(SETTINGS_KEY) : null, DEFAULT_SETTINGS, (v) => settingsSchema.parse(v)),
@@ -91,41 +127,125 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     try { localStorage.setItem(MAPPINGS_KEY, JSON.stringify(mappings)); } catch { /* ignore */ }
   }, [mappings]);
 
-  const walletRef = useRef<WalletAdapter>(buildWalletAdapter(settings));
+  // Single point of truth for which wallet adapter to instantiate. Solana
+  // takes precedence (user picked a wallet kind); otherwise pick a real Reown
+  // adapter for the desktop Settings window when a project ID is configured,
+  // otherwise fall back to the mock adapter.
+  const initialSelection = useMemo<WalletSelection>(
+    () => selectWallet({ settings, isElectron, envProjectId }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+  const walletRef = useRef<WalletAdapter>(buildWalletAdapter(initialSelection));
+  const walletSelectionRef = useRef<WalletSelection>(initialSelection);
   const detachWalletRef = useRef<(() => void) | null>(null);
-  const [walletState, setWalletState] = useState<{ address: string | null }>({ address: walletRef.current.getAddress() });
+  const [walletAdapter, setWalletAdapter] = useState<WalletAdapter>(walletRef.current);
+  const [walletState, setWalletState] = useState<{ address: string | null }>({
+    address: walletRef.current.getAddress(),
+  });
 
+  // Wire the initial adapter's change listener.
   useEffect(() => {
-    detachWalletRef.current = walletRef.current.onChange((s) => setWalletState({ address: s.address }));
+    detachWalletRef.current = walletRef.current.onChange((s) =>
+      setWalletState({ address: s.address }),
+    );
     return () => {
       detachWalletRef.current?.();
       detachWalletRef.current = null;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Swap the wallet adapter when the user changes wallet kind / Solana cluster.
+  // Re-create adapter when the relevant settings change (wallet kind change,
+  // Solana cluster change, project ID paste, or Electron mode change).
   useEffect(() => {
-    const desiredKind = settings.walletKind === "solana" ? "phantom-backpack-solana" : "mock";
-    const current = walletRef.current;
-    const isSolana = current.id === "phantom-backpack-solana";
-    const wantsSolana = desiredKind === "phantom-backpack-solana";
-    const clusterChanged =
-      isSolana &&
-      wantsSolana &&
-      (current as PhantomBackpackSolanaAdapter).cluster !== settings.solanaCluster;
-    if (current.id === desiredKind && !clusterChanged) return;
+    const desired = selectWallet({ settings, isElectron, envProjectId });
+    const prev = walletSelectionRef.current;
+    const same =
+      desired.kind === prev.kind &&
+      desired.cluster === prev.cluster &&
+      desired.projectId === prev.projectId;
+    if (same) return;
+
     detachWalletRef.current?.();
     detachWalletRef.current = null;
-    void current.disconnect().catch(() => { /* ignore */ });
-    walletRef.current = buildWalletAdapter(settings);
-    setWalletState({ address: walletRef.current.getAddress() });
-    detachWalletRef.current = walletRef.current.onChange((s) => setWalletState({ address: s.address }));
-  }, [settings.walletKind, settings.solanaCluster]);
+    void walletRef.current.disconnect().catch(() => undefined);
+    walletRef.current.dispose?.();
+
+    const next = buildWalletAdapter(desired);
+    walletRef.current = next;
+    walletSelectionRef.current = desired;
+    setWalletAdapter(next);
+    setWalletState({ address: next.getAddress() });
+    detachWalletRef.current = next.onChange((s) => setWalletState({ address: s.address }));
+  }, [
+    settings.walletKind,
+    settings.solanaCluster,
+    settings.reownProjectId,
+    isElectron,
+    envProjectId,
+    settings,
+  ]);
 
   const setSettings = useCallback((next: AppSettings) => setSettingsState(next), []);
   const updateSettings = useCallback((patch: Partial<AppSettings>) => {
     setSettingsState((prev) => ({ ...prev, ...patch }));
   }, []);
+
+  // Auto-refresh NFTs from Alchemy when a real EVM wallet connects in the
+  // desktop app. The browser preview keeps showing mock NFTs (handled in
+  // NftsTab). Solana auto-refresh is handled inside NftsTab via Helius.
+  const [nftsRefreshing, setNftsRefreshing] = useState(false);
+  const [nftsRefreshError, setNftsRefreshError] = useState<string | null>(null);
+  const lastFetchedAddressRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const address = walletState.address;
+    if (!address) {
+      lastFetchedAddressRef.current = null;
+      return;
+    }
+    if (!isElectron) return; // browser preview keeps mock NFTs
+    if (settings.walletKind !== "evm") return; // Solana handled separately
+    if (!settings.alchemyApiKey) return; // can't query without a key
+    const validated = evmAddressSchema.safeParse(address);
+    if (!validated.success) return; // mock vanity address — skip Alchemy
+    if (lastFetchedAddressRef.current === address) return;
+    lastFetchedAddressRef.current = address;
+
+    let cancelled = false;
+    setNftsRefreshing(true);
+    setNftsRefreshError(null);
+    const provider = new AlchemyEvmNFTProvider({
+      apiKey: settings.alchemyApiKey,
+      preferredIpfsGateway: settings.preferredIpfsGateway,
+    });
+    provider
+      .getOwnedNFTs({ ownerAddress: validated.data, chains: settings.enabledChains })
+      .then((page) => {
+        if (cancelled) return;
+        setNftsState(page.items);
+      })
+      .catch((e: unknown) => {
+        if (cancelled) return;
+        setNftsRefreshError(e instanceof Error ? e.message : "Failed to fetch NFTs");
+        // Allow retry from NftsTab "Refresh" by clearing the dedupe marker.
+        lastFetchedAddressRef.current = null;
+      })
+      .finally(() => {
+        if (!cancelled) setNftsRefreshing(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    walletState.address,
+    isElectron,
+    settings.walletKind,
+    settings.alchemyApiKey,
+    settings.preferredIpfsGateway,
+    settings.enabledChains,
+  ]);
 
   const activeCharacter = useMemo(() => {
     const found = characters.find((c) => c.id === settings.activeCharacterId);
@@ -143,9 +263,12 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setNfts: setNftsState,
     mappings,
     setMappings: setMappingsState,
-    wallet: walletRef.current,
+    wallet: walletAdapter,
     walletState,
     isElectron,
+    walletIsReal: walletAdapter.id === "reown-evm",
+    nftsRefreshing,
+    nftsRefreshError,
   };
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

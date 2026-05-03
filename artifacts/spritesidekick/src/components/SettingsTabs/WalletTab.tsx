@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -7,21 +8,50 @@ import { useAppState } from "../../store/AppStateProvider";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SOLANA_CLUSTERS, type WalletKind, type SolanaCluster } from "../../shared/constants";
-import { useState } from "react";
 
 export function WalletTab() {
-  const { settings, updateSettings, wallet, walletState, isElectron } = useAppState();
+  const {
+    settings,
+    updateSettings,
+    wallet,
+    walletState,
+    isElectron,
+    walletIsReal,
+    nftsRefreshing,
+    nftsRefreshError,
+  } = useAppState();
+  const [connecting, setConnecting] = useState(false);
   const [connectError, setConnectError] = useState<string | null>(null);
   const isSolana = settings.walletKind === "solana";
 
-  async function handleConnect() {
+  async function onConnect() {
     setConnectError(null);
+    setConnecting(true);
     try {
       await wallet.connect();
     } catch (e) {
       setConnectError(e instanceof Error ? e.message : "Failed to connect wallet");
+    } finally {
+      setConnecting(false);
     }
   }
+
+  async function onDisconnect() {
+    setConnectError(null);
+    try {
+      await wallet.disconnect();
+    } catch (e) {
+      setConnectError(e instanceof Error ? e.message : "Failed to disconnect wallet");
+    }
+  }
+
+  const connectLabel = isSolana
+    ? "Connect Phantom / Backpack"
+    : walletIsReal
+      ? connecting
+        ? "Opening WalletConnect…"
+        : "Connect wallet"
+      : "Connect mock wallet";
 
   return (
     <div className="space-y-4">
@@ -57,28 +87,57 @@ export function WalletTab() {
             <Badge variant={walletState.address ? "default" : "outline"}>
               {walletState.address ? "Connected" : "Disconnected"}
             </Badge>
+            {isSolana ? (
+              <Badge variant="secondary">Phantom / Backpack</Badge>
+            ) : walletIsReal ? (
+              <Badge variant="secondary">Reown · WalletConnect</Badge>
+            ) : (
+              <Badge variant="outline">Mock wallet</Badge>
+            )}
             {walletState.address && (
               <code className="truncate text-xs text-muted-foreground">{walletState.address}</code>
             )}
           </div>
           <div className="flex gap-2">
             {walletState.address ? (
-              <Button variant="outline" onClick={() => void wallet.disconnect()}>Disconnect</Button>
+              <Button variant="outline" onClick={() => void onDisconnect()}>Disconnect</Button>
             ) : (
-              <Button onClick={() => void handleConnect()}>
-                {isSolana ? "Connect Phantom / Backpack" : "Connect mock wallet"}
+              <Button onClick={() => void onConnect()} disabled={connecting && !isSolana}>
+                {connectLabel}
               </Button>
             )}
           </div>
+
           {connectError && (
             <Alert variant="destructive">
               <AlertTitle>Couldn't connect</AlertTitle>
               <AlertDescription>{connectError}</AlertDescription>
             </Alert>
           )}
+
+          {nftsRefreshing && (
+            <p className="text-xs text-muted-foreground">Loading NFTs from Alchemy…</p>
+          )}
+          {nftsRefreshError && (
+            <Alert variant="destructive">
+              <AlertTitle>NFT auto-refresh failed</AlertTitle>
+              <AlertDescription>{nftsRefreshError}</AlertDescription>
+            </Alert>
+          )}
+
           {!isElectron && !isSolana && (
             <p className="text-xs text-muted-foreground">
-              The web preview uses a mock wallet. Real Reown AppKit / WalletConnect lives in the desktop Settings window.
+              The web preview uses a mock wallet. Real Reown AppKit / WalletConnect runs inside the desktop Settings window.
+            </p>
+          )}
+          {isElectron && !isSolana && !walletIsReal && (
+            <p className="text-xs text-muted-foreground">
+              Paste a Reown / WalletConnect Project ID below to enable real WalletConnect. Until then the mock wallet is used.
+            </p>
+          )}
+          {!isSolana && walletIsReal && (
+            <p className="text-xs text-muted-foreground">
+              Click "Connect wallet" to open the WalletConnect modal, then scan the QR with MetaMask, Rainbow, or any WalletConnect-compatible wallet (EVM only).
             </p>
           )}
           {isSolana && (
@@ -140,6 +199,9 @@ export function WalletTab() {
                 autoComplete="off"
                 spellCheck={false}
               />
+              <p className="text-xs text-muted-foreground">
+                Get one free at <code>cloud.reown.com</code>. Required for the desktop app to open the WalletConnect modal.
+              </p>
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="alchemy">Alchemy API key</Label>
