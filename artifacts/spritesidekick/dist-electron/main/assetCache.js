@@ -42,8 +42,32 @@ async function downloadToCache(url) {
         }
         return { localPath, localUrl: `file://${localPath}` };
     }
-    // https / ipfs gateway
-    const res = await fetch(sanitized);
+    // https / ipfs gateway. Follow redirects manually so every hop is re-run
+    // through sanitizeIpcUrl — otherwise an attacker-controlled NFT URL could
+    // 302 to a loopback / private host and bypass SSRF protections that only
+    // ran against the initial URL.
+    const MAX_REDIRECTS = 5;
+    let current = sanitized;
+    let res = null;
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+        res = await fetch(current, { redirect: "manual" });
+        const status = res.status;
+        if (status >= 300 && status < 400) {
+            const loc = res.headers.get("location");
+            if (!loc)
+                throw new Error(`redirect with no location (${status})`);
+            const nextUrl = new URL(loc, current).toString();
+            const nextSafe = (0, urlSanitizer_1.sanitizeIpcUrl)(nextUrl);
+            if (!nextSafe || nextSafe.startsWith("data:")) {
+                throw new Error("redirect rejected by sanitizer");
+            }
+            current = nextSafe;
+            continue;
+        }
+        break;
+    }
+    if (!res)
+        throw new Error("no response");
     if (!res.ok)
         throw new Error(`fetch failed: ${res.status}`);
     const contentType = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();

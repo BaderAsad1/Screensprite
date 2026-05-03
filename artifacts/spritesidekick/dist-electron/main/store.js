@@ -121,6 +121,25 @@ class Store {
         this.writeJsonAtomic("nft-cache.json", v);
         return v;
     }
+    clearNftCache() {
+        const empty = { items: [] };
+        this.writeJsonAtomic("nft-cache.json", empty);
+        return empty;
+    }
+    /**
+     * Reset every persisted JSON file under userData. Used by the Advanced
+     * tab "Reset all settings" button so the desktop app actually clears
+     * its on-disk state — not just localStorage. Wallet cache is also
+     * wiped to avoid leaving stale last-connected metadata behind.
+     */
+    resetAll() {
+        this.writeJsonAtomic("settings.json", DEFAULT_SETTINGS);
+        this.writeJsonAtomic("characters.json", []);
+        this.writeJsonAtomic("nft-cache.json", { items: [] });
+        this.writeJsonAtomic("sprite-mappings.json", { collectionRules: [], manualOverrides: [] });
+        this.writeJsonAtomic("wallet-cache.json", {});
+        return { ok: true };
+    }
     // ---------- sprite mappings
     getSpriteMappings() {
         return this.readJson("sprite-mappings.json", { collectionRules: [], manualOverrides: [] });
