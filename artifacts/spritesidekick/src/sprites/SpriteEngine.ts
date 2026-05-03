@@ -80,7 +80,6 @@ export class SpriteEngine {
   async init(): Promise<void> {
     const app = new Application();
     await app.init({
-      background: "#00000000",
       backgroundAlpha: 0,
       resizeTo: this.opts.hostElement,
       antialias: true,
