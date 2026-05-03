@@ -6,6 +6,7 @@ const CHANNELS = [
     "settings:save",
     "characters:get",
     "characters:add",
+    "characters:save",
     "characters:remove",
     "characters:setActive",
     "nft:cache:get",

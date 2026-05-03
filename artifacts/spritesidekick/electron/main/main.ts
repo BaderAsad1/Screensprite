@@ -37,7 +37,9 @@ const IPC = {
 
 const isDev = !app.isPackaged && Boolean(process.env.VITE_DEV_SERVER_URL);
 const RENDERER_DEV_URL = process.env.VITE_DEV_SERVER_URL ?? "";
-const RENDERER_PROD_DIR = path.join(__dirname, "..", "..", "dist");
+// Vite renderer build outputs to dist/public/ (see vite.config.ts), so the
+// packaged app must load index.html from there — not from dist/ directly.
+const RENDERER_PROD_DIR = path.join(__dirname, "..", "..", "dist", "public");
 
 let overlayWindow: BrowserWindow | null = null;
 let settingsWindow: BrowserWindow | null = null;

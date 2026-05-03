@@ -17,6 +17,7 @@ const IPC = {
     SAVE_SETTINGS: "settings:save",
     GET_CHARACTERS: "characters:get",
     ADD_CHARACTER: "characters:add",
+    SAVE_CHARACTERS: "characters:save",
     REMOVE_CHARACTER: "characters:remove",
     SET_ACTIVE_CHARACTER: "characters:setActive",
     GET_NFT_CACHE: "nft:cache:get",
@@ -60,6 +61,7 @@ function setupIpc() {
     electron_1.ipcMain.handle(IPC.SAVE_SETTINGS, (_e, value) => store.saveSettings(value));
     electron_1.ipcMain.handle(IPC.GET_CHARACTERS, () => store.getCharacters());
     electron_1.ipcMain.handle(IPC.ADD_CHARACTER, (_e, value) => store.addCharacter(value));
+    electron_1.ipcMain.handle(IPC.SAVE_CHARACTERS, (_e, value) => store.saveCharacters(value));
     electron_1.ipcMain.handle(IPC.REMOVE_CHARACTER, (_e, id) => {
         if (typeof id !== "string")
             throw new Error("invalid id");
@@ -166,7 +168,9 @@ electron_1.app.on("web-contents-created", (_e, contents) => {
         return { action: "deny" };
     });
     contents.on("will-navigate", (event, url) => {
-        if (!url.startsWith(RENDERER_DEV_URL) && !url.startsWith("file://")) {
+        const devAllowed = isDev && RENDERER_DEV_URL.length > 0 && url.startsWith(RENDERER_DEV_URL);
+        const prodAllowed = url.startsWith("file://");
+        if (!devAllowed && !prodAllowed) {
             event.preventDefault();
         }
     });

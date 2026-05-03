@@ -40,14 +40,16 @@ export async function downloadToCache(url: string): Promise<{ localPath: string;
   const res = await fetch(sanitized);
   if (!res.ok) throw new Error(`fetch failed: ${res.status}`);
   const contentType = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
-  if (contentType && !SAFE_IMAGE_MIMES.has(contentType)) {
-    throw new Error(`unsafe content-type: ${contentType}`);
+  // Strict allowlist: reject empty/unknown content-type as well as anything
+  // outside the safe image MIME set. Never write `.bin` blobs to the cache.
+  if (!contentType || !SAFE_IMAGE_MIMES.has(contentType)) {
+    throw new Error(`unsafe content-type: ${contentType || "<missing>"}`);
   }
   const lenHeader = res.headers.get("content-length");
   if (lenHeader && Number(lenHeader) > MAX_BYTES) throw new Error("asset too large");
   const buf = Buffer.from(await res.arrayBuffer());
   if (buf.byteLength > MAX_BYTES) throw new Error("asset too large");
-  const ext = (contentType?.split("/")[1] || "bin").replace("+xml", "");
+  const ext = contentType.split("/")[1].replace("+xml", "");
   const localPath = path.join(ASSET_CACHE_DIR, `${hash}.${ext}`);
   fs.writeFileSync(localPath, buf);
   return { localPath, localUrl: `file://${localPath}` };
