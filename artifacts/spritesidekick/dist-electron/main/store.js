@@ -134,6 +134,30 @@ class Store {
         this.writeJsonAtomic("sprite-mappings.json", v);
         return v;
     }
+    // ---------- wallet cache (last connected wallet metadata, no keys/secrets)
+    getWalletCache() {
+        return this.readJson("wallet-cache.json", {});
+    }
+    saveWalletCache(value) {
+        if (value === null || value === undefined) {
+            // Allow callers to clear the cache by passing null/undefined.
+            this.writeJsonAtomic("wallet-cache.json", {});
+            return {};
+        }
+        if (typeof value !== "object")
+            throw new Error("invalid wallet cache");
+        const v = value;
+        // Strict whitelist — never persist anything that looks like a key/secret.
+        const safe = {
+            kind: v.kind === "evm" || v.kind === "solana" ? v.kind : null,
+            address: typeof v.address === "string" && v.address.length < 256 ? v.address : null,
+            chainId: typeof v.chainId === "number" && Number.isFinite(v.chainId) ? v.chainId : null,
+            ensName: typeof v.ensName === "string" && v.ensName.length < 256 ? v.ensName : null,
+            connectedAt: typeof v.connectedAt === "number" ? v.connectedAt : Date.now(),
+        };
+        this.writeJsonAtomic("wallet-cache.json", safe);
+        return safe;
+    }
     attachSpriteToNft(value) {
         if (!value || typeof value !== "object")
             throw new Error("invalid attach payload");

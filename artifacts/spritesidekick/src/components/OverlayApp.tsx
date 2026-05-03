@@ -17,7 +17,7 @@ import { SPEECH_LINES } from "../shared/constants";
  *    Say something / Pause / Hide / Open settings / Pick NFT.
  */
 export function OverlayApp() {
-  const { settings, updateSettings } = useAppState();
+  const { settings, updateSettings, characters } = useAppState();
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuPos, setMenuPos] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const hoveringRef = useRef(false);
@@ -98,6 +98,19 @@ export function OverlayApp() {
           y={menuPos.y}
           paused={settings.paused}
           hidden={settings.hidden}
+          activeCharacterId={settings.activeCharacterId}
+          characters={characters.map((c) => ({
+            id: c.id,
+            displayName: (c as { displayName?: string }).displayName ?? c.id,
+          }))}
+          onChangeCharacter={(id) => {
+            // Mirror the renderer-side state and notify the main process so
+            // tray "Change character" radio stays in sync.
+            updateSettings({ activeCharacterId: id });
+            const bridge = (window as unknown as { spritesidekick?: { invoke: (ch: string, payload?: unknown) => Promise<unknown> } }).spritesidekick;
+            void bridge?.invoke("characters:setActive", id).catch(() => undefined);
+            setMenuOpen(false);
+          }}
           onClose={() => setMenuOpen(false)}
           onSay={() => {
             const line = lines[Math.floor(Math.random() * lines.length)];
@@ -121,26 +134,38 @@ interface BubbleProps {
   y: number;
   paused: boolean;
   hidden: boolean;
+  activeCharacterId?: string;
+  characters: { id: string; displayName: string }[];
   onClose: () => void;
   onSay: () => void;
+  onChangeCharacter: (id: string) => void;
   onPause: () => void;
   onHide: () => void;
   onSettings: () => void;
   onPickNft: () => void;
 }
 
-function ActionBubble({ x, y, paused, onClose, onSay, onPause, onHide, onSettings, onPickNft }: BubbleProps) {
-  // Clamp to viewport.
-  const W = 220;
-  const H = 240;
+function ActionBubble({
+  x, y, paused, activeCharacterId, characters,
+  onClose, onSay, onChangeCharacter, onPause, onHide, onSettings, onPickNft,
+}: BubbleProps) {
+  const [showCharSubmenu, setShowCharSubmenu] = useState(false);
+  // Clamp to viewport. Submenu makes the bubble taller, so size accordingly.
+  const W = 240;
+  const H = showCharSubmenu ? Math.min(380, 200 + characters.length * 32) : 280;
   const left = Math.min(Math.max(8, x + 12), window.innerWidth - W - 8);
   const top = Math.min(Math.max(8, y - H - 12), window.innerHeight - H - 8);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (showCharSubmenu) setShowCharSubmenu(false);
+        else onClose();
+      }
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, showCharSubmenu]);
 
   return (
     <div
@@ -150,15 +175,42 @@ function ActionBubble({ x, y, paused, onClose, onSay, onPause, onHide, onSetting
       aria-label="Sprite actions"
     >
       <div className="px-2 pb-2 pt-1 text-xs font-medium uppercase tracking-wide text-white/50">
-        Sidekick
+        {showCharSubmenu ? "Change character" : "Sidekick"}
       </div>
-      <BubbleItem icon="💬" label="Say something" onClick={onSay} />
-      <BubbleItem icon={paused ? "▶️" : "⏸️"} label={paused ? "Resume walking" : "Pause walking"} onClick={onPause} />
-      <BubbleItem icon="🙈" label="Hide overlay" onClick={onHide} />
-      <div className="my-1 h-px bg-white/10" />
-      <BubbleItem icon="🖼️" label="Pick NFT character…" onClick={onPickNft} />
-      <BubbleItem icon="⚙️" label="Open settings…" onClick={onSettings} />
-      <BubbleItem icon="✖" label="Dismiss" onClick={onClose} muted />
+      {showCharSubmenu ? (
+        <div className="max-h-[300px] overflow-y-auto">
+          {characters.length === 0 ? (
+            <div className="px-2 py-3 text-xs text-white/60">No characters yet — pick an NFT or add one in settings.</div>
+          ) : (
+            characters.map((c) => (
+              <button
+                type="button"
+                key={c.id}
+                onClick={() => onChangeCharacter(c.id)}
+                className={`flex w-full items-center gap-3 rounded-md px-2 py-2 text-left transition-colors hover:bg-white/10 ${c.id === activeCharacterId ? "bg-white/5" : ""}`}
+                role="menuitemradio"
+                aria-checked={c.id === activeCharacterId}
+              >
+                <span className="text-base leading-none">{c.id === activeCharacterId ? "●" : "○"}</span>
+                <span className="flex-1 truncate">{c.displayName}</span>
+              </button>
+            ))
+          )}
+          <div className="my-1 h-px bg-white/10" />
+          <BubbleItem icon="←" label="Back" onClick={() => setShowCharSubmenu(false)} muted />
+        </div>
+      ) : (
+        <>
+          <BubbleItem icon="💬" label="Say something" onClick={onSay} />
+          <BubbleItem icon="🎭" label="Change character…" onClick={() => setShowCharSubmenu(true)} />
+          <BubbleItem icon={paused ? "▶️" : "⏸️"} label={paused ? "Resume walking" : "Pause walking"} onClick={onPause} />
+          <BubbleItem icon="🙈" label="Hide overlay" onClick={onHide} />
+          <div className="my-1 h-px bg-white/10" />
+          <BubbleItem icon="🖼️" label="Open NFT picker…" onClick={onPickNft} />
+          <BubbleItem icon="⚙️" label="Open settings…" onClick={onSettings} />
+          <BubbleItem icon="✖" label="Dismiss" onClick={onClose} muted />
+        </>
+      )}
     </div>
   );
 }

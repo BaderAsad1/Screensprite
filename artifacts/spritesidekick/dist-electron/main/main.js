@@ -22,6 +22,8 @@ const IPC = {
     SET_ACTIVE_CHARACTER: "characters:setActive",
     GET_NFT_CACHE: "nft:cache:get",
     SAVE_NFT_CACHE: "nft:cache:save",
+    GET_WALLET_CACHE: "wallet:cache:get",
+    SAVE_WALLET_CACHE: "wallet:cache:save",
     GET_SPRITE_MAPPINGS: "sprite:mappings:get",
     SAVE_SPRITE_MAPPINGS: "sprite:mappings:save",
     ATTACH_SPRITE_TO_NFT: "sprite:attach",
@@ -62,20 +64,34 @@ function setupIpc() {
     electron_1.ipcMain.handle(IPC.GET_SETTINGS, () => store.getSettings());
     electron_1.ipcMain.handle(IPC.SAVE_SETTINGS, (_e, value) => store.saveSettings(value));
     electron_1.ipcMain.handle(IPC.GET_CHARACTERS, () => store.getCharacters());
-    electron_1.ipcMain.handle(IPC.ADD_CHARACTER, (_e, value) => store.addCharacter(value));
-    electron_1.ipcMain.handle(IPC.SAVE_CHARACTERS, (_e, value) => store.saveCharacters(value));
+    electron_1.ipcMain.handle(IPC.ADD_CHARACTER, (_e, value) => {
+        const r = store.addCharacter(value);
+        refreshTrayMenu();
+        return r;
+    });
+    electron_1.ipcMain.handle(IPC.SAVE_CHARACTERS, (_e, value) => {
+        const r = store.saveCharacters(value);
+        refreshTrayMenu();
+        return r;
+    });
     electron_1.ipcMain.handle(IPC.REMOVE_CHARACTER, (_e, id) => {
         if (typeof id !== "string")
             throw new Error("invalid id");
-        return store.removeCharacter(id);
+        const r = store.removeCharacter(id);
+        refreshTrayMenu();
+        return r;
     });
     electron_1.ipcMain.handle(IPC.SET_ACTIVE_CHARACTER, (_e, id) => {
         if (typeof id !== "string")
             throw new Error("invalid id");
-        return store.setActiveCharacter(id);
+        const r = store.setActiveCharacter(id);
+        refreshTrayMenu();
+        return r;
     });
     electron_1.ipcMain.handle(IPC.GET_NFT_CACHE, () => store.getNftCache());
     electron_1.ipcMain.handle(IPC.SAVE_NFT_CACHE, (_e, value) => store.saveNftCache(value));
+    electron_1.ipcMain.handle(IPC.GET_WALLET_CACHE, () => store.getWalletCache());
+    electron_1.ipcMain.handle(IPC.SAVE_WALLET_CACHE, (_e, value) => store.saveWalletCache(value));
     electron_1.ipcMain.handle(IPC.GET_SPRITE_MAPPINGS, () => store.getSpriteMappings());
     electron_1.ipcMain.handle(IPC.SAVE_SPRITE_MAPPINGS, (_e, value) => store.saveSpriteMappings(value));
     electron_1.ipcMain.handle(IPC.ATTACH_SPRITE_TO_NFT, (_e, value) => store.attachSpriteToNft(value));
@@ -100,23 +116,54 @@ function setupIpc() {
     electron_1.ipcMain.handle(IPC.OPEN_LOGS, () => electron_1.shell.openPath(electron_1.app.getPath("logs")));
     electron_1.ipcMain.handle(IPC.QUIT, () => electron_1.app.quit());
 }
-function createTray() {
-    const iconPath = node_path_1.default.join(__dirname, "..", "..", "build", "trayTemplate.png");
-    const icon = node_fs_1.default.existsSync(iconPath) ? electron_1.nativeImage.createFromPath(iconPath) : electron_1.nativeImage.createEmpty();
-    tray = new electron_1.Tray(icon);
-    tray.setToolTip("SpriteSidekick");
-    tray.setContextMenu(electron_1.Menu.buildFromTemplate([
+function buildTrayMenu() {
+    const characters = store.getCharacters();
+    const activeId = store.getSettings().activeCharacterId;
+    const characterItems = characters.length === 0
+        ? [{ label: "No characters yet", enabled: false }]
+        : characters.slice(0, 25).map((c) => {
+            const displayName = c.displayName ?? c.id;
+            return {
+                label: String(displayName),
+                type: "radio",
+                checked: c.id === activeId,
+                click: () => {
+                    try {
+                        store.setActiveCharacter(c.id);
+                        safeSendOverlay(IPC.ON_OVERLAY_COMMAND, { action: "set-active-character", characterId: c.id });
+                        refreshTrayMenu();
+                    }
+                    catch (e) {
+                        logger_1.logger.warn("Failed to set active character from tray", e);
+                    }
+                },
+            };
+        });
+    return electron_1.Menu.buildFromTemplate([
         { label: "Show overlay", click: () => safeSendOverlay(IPC.ON_OVERLAY_COMMAND, { action: "show" }) },
         { label: "Hide overlay", click: () => safeSendOverlay(IPC.ON_OVERLAY_COMMAND, { action: "hide" }) },
         { label: "Pause walking", click: () => safeSendOverlay(IPC.ON_OVERLAY_COMMAND, { action: "pause" }) },
         { label: "Resume walking", click: () => safeSendOverlay(IPC.ON_OVERLAY_COMMAND, { action: "resume" }) },
         { type: "separator" },
+        { label: "Change character", submenu: characterItems },
         { label: "Open settings…", click: () => openSettings() },
         { label: "Pick NFT character…", click: () => openSettings("nfts") },
         { label: "Open logs", click: () => electron_1.shell.openPath(electron_1.app.getPath("logs")) },
         { type: "separator" },
         { label: "Quit", click: () => electron_1.app.quit() },
-    ]));
+    ]);
+}
+function refreshTrayMenu() {
+    if (!tray || tray.isDestroyed())
+        return;
+    tray.setContextMenu(buildTrayMenu());
+}
+function createTray() {
+    const iconPath = node_path_1.default.join(__dirname, "..", "..", "build", "trayTemplate.png");
+    const icon = node_fs_1.default.existsSync(iconPath) ? electron_1.nativeImage.createFromPath(iconPath) : electron_1.nativeImage.createEmpty();
+    tray = new electron_1.Tray(icon);
+    tray.setToolTip("SpriteSidekick");
+    refreshTrayMenu();
 }
 function openSettings(initialTab) {
     if (settingsWindow && !settingsWindow.isDestroyed()) {
@@ -146,6 +193,31 @@ function spawnOverlay() {
     });
     overlayWindow.on("closed", () => { overlayWindow = null; });
 }
+/**
+ * Reposition + resize the overlay to match the union of the primary display's
+ * work area whenever monitors are added/removed/resized (e.g. plugging in an
+ * external display or changing scaling). Without this the overlay can end up
+ * stuck on a disconnected monitor or sized for the wrong work area.
+ */
+function repositionOverlayToPrimary(reason) {
+    if (!overlayWindow || overlayWindow.isDestroyed())
+        return;
+    try {
+        const display = electron_1.screen.getPrimaryDisplay();
+        const { x, y, width, height } = display.workArea;
+        overlayWindow.setBounds({ x, y, width, height });
+        safeSendOverlay(IPC.ON_OVERLAY_COMMAND, { action: "resize", width, height });
+        logger_1.logger.info(`Overlay repositioned (${reason}) → ${width}x${height}@${x},${y}`);
+    }
+    catch (e) {
+        logger_1.logger.warn("Failed to reposition overlay", e);
+    }
+}
+function wireDisplayChangeHandlers() {
+    electron_1.screen.on("display-added", () => repositionOverlayToPrimary("display-added"));
+    electron_1.screen.on("display-removed", () => repositionOverlayToPrimary("display-removed"));
+    electron_1.screen.on("display-metrics-changed", () => repositionOverlayToPrimary("display-metrics-changed"));
+}
 electron_1.app.whenReady().then(() => {
     if (!electron_1.app.requestSingleInstanceLock()) {
         electron_1.app.quit();
@@ -156,6 +228,7 @@ electron_1.app.whenReady().then(() => {
     setupIpc();
     spawnOverlay();
     createTray();
+    wireDisplayChangeHandlers();
     logger_1.logger.info("App ready");
 }).catch((e) => logger_1.logger.error("Failed to start", e));
 electron_1.app.on("window-all-closed", () => {
